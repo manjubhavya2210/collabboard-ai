@@ -1,0 +1,28 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Board {
+  id        Int      @id @default(autoincrement())
+  name      String
+  data      String   @default("{}") // JSON string holding canvas shapes and notes
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tasks     Task[]
+}
+
+model Task {
+  id        Int      @id @default(autoincrement())
+  boardId   Int
+  title     String
+  status    String   @default("TODO") // Valid values: TODO, IN_PROGRESS, DONE
+  priority  String   @default("MEDIUM") // Valid values: LOW, MEDIUM, HIGH
+  createdAt DateTime @default(now())
+
+  board     Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+}
