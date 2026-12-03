@@ -7,8 +7,11 @@ export default function Header({
   readOnly = false,
   onRenameBoard,
   onBackToBoards,
+  onOpenShare,
   saveStatus = 'saved',
-  onSaveNow
+  onSaveNow,
+  onlineUsers = [],
+  socketConnected = false
 }) {
   const { user, logout } = useAuth();
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -87,9 +90,27 @@ export default function Header({
           )}
         </div>
         <span className={`role-pill role-${String(role).toLowerCase()}`}>{role}</span>
+        <span
+          className={`connection-pill ${socketConnected ? 'online' : 'offline'}`}
+          title={socketConnected ? 'Real-time sync connected' : 'Real-time sync offline'}
+        >
+          {socketConnected ? '● Live' : '○ Offline'}
+        </span>
       </div>
 
       <div className="header-right">
+        {onlineUsers.length > 0 && (
+          <div className="presence-bar" data-testid="presence-bar" title="Online board members">
+            {onlineUsers.map((u) => (
+              <span key={u.id} className="presence-chip" title={`${u.name} (${u.role})`}>
+                <span className="presence-avatar">
+                  {u.name ? u.name.charAt(0).toUpperCase() : '?'}
+                </span>
+                <span className="presence-name">{u.name}</span>
+              </span>
+            ))}
+          </div>
+        )}
         {renderStatus()}
         {!readOnly && (
           <button
@@ -99,6 +120,16 @@ export default function Header({
             disabled={saveStatus === 'saving' || saveStatus === 'saved'}
           >
             Save Now
+          </button>
+        )}
+        {role === 'OWNER' && onOpenShare && (
+          <button
+            type="button"
+            className="share-btn"
+            onClick={onOpenShare}
+            aria-label="Share board"
+          >
+            👥 Share
           </button>
         )}
         {user && (

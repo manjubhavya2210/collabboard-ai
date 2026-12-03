@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { apiFetch } from '../utils/api';
+import { useBoardSocket, applyBoardOperation } from './useBoardSocket';
 import {
   createHistory,
   pushState,
@@ -14,17 +15,23 @@ export function useBoard(boardId) {
   const [board, setBoard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [history, setHistory] = useState(() => createHistory({ shapes: [], notes: [] }));
+  const [boardState, setBoardState] = useState({ shapes: [], notes: [] });
+  // Local-only undo/redo history (stores only this user's own { redoOp, undoOp } actions;
+  // remote operations are applied directly to boardState and never touch localHistory)
+  const [localHistory, setLocalHistory] = useState(() => createHistory([]));
   const [saveStatus, setSaveStatus] = useState('saved'); // 'saved' | 'saving' | 'unsaved' | 'error'
 
   const debounceTimerRef = useRef(null);
   const isInitialLoadRef = useRef(true);
-  const presentRef = useRef(history.present);
+  const skipNextAutosaveRef = useRef(false);
+  const boardStateRef = useRef(boardState);
   const canEditRef = useRef(true);
-  presentRef.current = history.present;
+  const socketConnectedRef = useRef(false);
+
+  boardStateRef.current = boardState;
   canEditRef.current = board?.role !== 'VIEWER';
 
-  // Load board from backend
+  // Load board metadata and initial snapshot from REST
   const fetchBoard = useCallback(async () => {
     if (!boardId) return;
     setLoading(true);
@@ -51,7 +58,9 @@ export function useBoard(boardId) {
         }
       }
 
-      setHistory(clearHistory(createHistory(parsed), parsed));
+      skipNextAutosaveRef.current = true;
+      setBoardState(parsed);
+      setLocalHistory(clearHistory(createHistory([]), []));
       setSaveStatus('saved');
       isInitialLoadRef.current = true;
     } catch (err) {
@@ -65,7 +74,49 @@ export function useBoard(boardId) {
     fetchBoard();
   }, [fetchBoard]);
 
-  // Persist to backend
+  const handleFullStateSync = useCallback((remoteState) => {
+    skipNextAutosaveRef.current = true;
+    setBoardState({
+      shapes: Array.isArray(remoteState?.shapes) ? remoteState.shapes : [],
+      notes: Array.isArray(remoteState?.notes) ? remoteState.notes : []
+    });
+    setSaveStatus('saved');
+  }, []);
+
+  const handleRemoteOperation = useCallback((op) => {
+    // Apply remote operation to boardState WITHOUT pushing to localHistory
+    skipNextAutosaveRef.current = true;
+    setBoardState((prev) => applyBoardOperation(prev, op));
+  }, []);
+
+  const handlePersisted = useCallback(() => {
+    setSaveStatus('saved');
+  }, []);
+
+  const handlePersistError = useCallback(() => {
+    setSaveStatus('error');
+  }, []);
+
+  const {
+    socket,
+    socketConnected,
+    connectionStatus,
+    onlineUsers,
+    remoteCursors,
+    sendOperation,
+    emitCursorMove
+  } = useBoardSocket({
+    boardId,
+    canEdit: board?.role !== 'VIEWER',
+    onFullStateSync: handleFullStateSync,
+    onRemoteOperation: handleRemoteOperation,
+    onPersisted: handlePersisted,
+    onPersistError: handlePersistError
+  });
+
+  socketConnectedRef.current = socketConnected;
+
+  // Persist to backend via REST (fallback when socket is disconnected or manual save)
   const saveToBackend = useCallback(async (stateToSave) => {
     if (!boardId || !canEditRef.current) return;
     setSaveStatus('saving');
@@ -84,14 +135,19 @@ export function useBoard(boardId) {
     }
   }, [boardId]);
 
-  // 2-Second Debounced Autosave on state changes
+  // 2-Second Debounced REST Autosave fallback when editing offline / without active socket
   useEffect(() => {
     if (isInitialLoadRef.current) {
       isInitialLoadRef.current = false;
       return;
     }
 
-    if (!canEditRef.current) {
+    if (skipNextAutosaveRef.current) {
+      skipNextAutosaveRef.current = false;
+      return;
+    }
+
+    if (!canEditRef.current || socketConnectedRef.current) {
       return;
     }
 
@@ -101,96 +157,136 @@ export function useBoard(boardId) {
     }
 
     debounceTimerRef.current = setTimeout(() => {
-      saveToBackend(presentRef.current);
+      saveToBackend(boardStateRef.current);
     }, 2000);
 
     return () => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
-        if (canEditRef.current) {
-          saveToBackend(presentRef.current);
+        if (canEditRef.current && !socketConnectedRef.current) {
+          saveToBackend(boardStateRef.current);
         }
       }
     };
-  }, [history.present, saveToBackend]);
+  }, [boardState, saveToBackend]);
 
-  // Manual immediate save
   const saveNow = useCallback(() => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
-    saveToBackend(presentRef.current);
+    saveToBackend(boardStateRef.current);
   }, [saveToBackend]);
 
-  // Actions
+  const executeOpAndSend = useCallback((op) => {
+    if (op.type === 'shapes:restore') {
+      const shapesToRestore = op.shapes || [];
+      setBoardState((prev) => ({
+        ...prev,
+        shapes: [...(prev.shapes || []), ...shapesToRestore]
+      }));
+      for (const s of shapesToRestore) {
+        if (sendOperation('shape:add', { shape: s })) {
+          skipNextAutosaveRef.current = true;
+          setSaveStatus('unsaved');
+        }
+      }
+      return;
+    }
+
+    const { type, ...payload } = op;
+    const sent = sendOperation(type, payload);
+    if (sent) {
+      skipNextAutosaveRef.current = true;
+      setSaveStatus('unsaved');
+    }
+    setBoardState((prev) => applyBoardOperation(prev, { ...op, timestamp: Date.now() }));
+  }, [sendOperation]);
+
+  // Local Actions (each sends an operation and pushes onto local-only undo stack)
   const addShape = useCallback((shape) => {
     if (!canEditRef.current) return;
-    setHistory((prev) => {
-      const nextPresent = {
-        ...prev.present,
-        shapes: [...(prev.present.shapes || []), shape]
-      };
-      return pushState(prev, nextPresent);
-    });
-  }, []);
+    const redoOp = { type: 'shape:add', shape };
+    const undoOp = { type: 'shape:remove', shapeId: shape.id };
+
+    executeOpAndSend(redoOp);
+    setLocalHistory((prev) => pushState(prev, [...prev.present, { redoOp, undoOp }]));
+  }, [executeOpAndSend]);
 
   const clearCanvas = useCallback(() => {
     if (!canEditRef.current) return;
-    setHistory((prev) => {
-      const nextPresent = {
-        ...prev.present,
-        shapes: []
-      };
-      return pushState(prev, nextPresent);
-    });
-  }, []);
+    const previousShapes = boardStateRef.current.shapes || [];
+    if (previousShapes.length === 0) return;
+    const redoOp = { type: 'board:clear' };
+    const undoOp = { type: 'shapes:restore', shapes: previousShapes };
+
+    executeOpAndSend(redoOp);
+    setLocalHistory((prev) => pushState(prev, [...prev.present, { redoOp, undoOp }]));
+  }, [executeOpAndSend]);
 
   const addNote = useCallback((note) => {
     if (!canEditRef.current) return;
-    setHistory((prev) => {
-      const nextPresent = {
-        ...prev.present,
-        notes: [...(prev.present.notes || []), note]
-      };
-      return pushState(prev, nextPresent);
-    });
-  }, []);
+    const redoOp = { type: 'note:add', note };
+    const undoOp = { type: 'note:remove', noteId: note.id };
+
+    executeOpAndSend(redoOp);
+    setLocalHistory((prev) => pushState(prev, [...prev.present, { redoOp, undoOp }]));
+  }, [executeOpAndSend]);
 
   const updateNote = useCallback((noteId, updates) => {
     if (!canEditRef.current) return;
-    setHistory((prev) => {
-      const nextNotes = (prev.present.notes || []).map((n) =>
-        n.id === noteId ? { ...n, ...updates } : n
-      );
-      const nextPresent = {
-        ...prev.present,
-        notes: nextNotes
-      };
-      return pushState(prev, nextPresent);
-    });
-  }, []);
+    const existingNote = (boardStateRef.current.notes || []).find((n) => n.id === noteId);
+    const prevFields = {};
+    if (existingNote) {
+      for (const key of Object.keys(updates)) {
+        prevFields[key] = existingNote[key];
+      }
+    }
+
+    const redoOp = { type: 'note:update', noteId, updates };
+    const undoOp = { type: 'note:update', noteId, updates: prevFields };
+
+    executeOpAndSend(redoOp);
+    setLocalHistory((prev) => pushState(prev, [...prev.present, { redoOp, undoOp }]));
+  }, [executeOpAndSend]);
 
   const deleteNote = useCallback((noteId) => {
     if (!canEditRef.current) return;
-    setHistory((prev) => {
-      const nextNotes = (prev.present.notes || []).filter((n) => n.id !== noteId);
-      const nextPresent = {
-        ...prev.present,
-        notes: nextNotes
-      };
-      return pushState(prev, nextPresent);
-    });
-  }, []);
+    const existingNote = (boardStateRef.current.notes || []).find((n) => n.id === noteId);
+    const redoOp = { type: 'note:remove', noteId };
+    const undoOp = existingNote
+      ? { type: 'note:add', note: existingNote }
+      : { type: 'note:remove', noteId };
 
+    executeOpAndSend(redoOp);
+    setLocalHistory((prev) => pushState(prev, [...prev.present, { redoOp, undoOp }]));
+  }, [executeOpAndSend]);
+
+  // Undo & Redo affect ONLY local user's own operations
   const undo = useCallback(() => {
     if (!canEditRef.current) return;
-    setHistory((prev) => historyUndo(prev));
-  }, []);
+    setLocalHistory((prev) => {
+      if (!historyCanUndo(prev)) return prev;
+      const lastAction = prev.present[prev.present.length - 1];
+      const next = historyUndo(prev);
+      if (lastAction?.undoOp) {
+        executeOpAndSend(lastAction.undoOp);
+      }
+      return next;
+    });
+  }, [executeOpAndSend]);
 
   const redo = useCallback(() => {
     if (!canEditRef.current) return;
-    setHistory((prev) => historyRedo(prev));
-  }, []);
+    setLocalHistory((prev) => {
+      if (!historyCanRedo(prev)) return prev;
+      const next = historyRedo(prev);
+      const redoneAction = next.present[next.present.length - 1];
+      if (redoneAction?.redoOp) {
+        executeOpAndSend(redoneAction.redoOp);
+      }
+      return next;
+    });
+  }, [executeOpAndSend]);
 
   const updateBoardName = useCallback(async (newName) => {
     if (!boardId || !newName.trim() || !canEditRef.current) return;
@@ -214,8 +310,8 @@ export function useBoard(boardId) {
     canEdit: board?.role !== 'VIEWER',
     loading,
     error,
-    shapes: history.present.shapes || [],
-    notes: history.present.notes || [],
+    shapes: boardState.shapes || [],
+    notes: boardState.notes || [],
     saveStatus,
     saveNow,
     addShape,
@@ -225,9 +321,15 @@ export function useBoard(boardId) {
     deleteNote,
     undo,
     redo,
-    canUndo: historyCanUndo(history),
-    canRedo: historyCanRedo(history),
+    canUndo: historyCanUndo(localHistory),
+    canRedo: historyCanRedo(localHistory),
     updateBoardName,
-    refreshBoard: fetchBoard
+    refreshBoard: fetchBoard,
+    onlineUsers,
+    remoteCursors,
+    emitCursorMove,
+    socketConnected,
+    connectionStatus,
+    socket
   };
 }

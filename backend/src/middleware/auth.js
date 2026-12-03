@@ -29,6 +29,10 @@ async function authenticate(req, res, next) {
       return res.status(401).json({ error: 'Invalid authentication token.' });
     }
 
+    if (!decoded || !Number.isInteger(decoded.userId) || decoded.userId <= 0) {
+      return res.status(401).json({ error: 'Invalid authentication token payload.' });
+    }
+
     const user = await authService.getUserById(decoded.userId);
     if (!user) {
       return res.status(401).json({ error: 'Authenticated user no longer exists.' });

@@ -28,9 +28,45 @@ async function getAllBoards(userId) {
 
   return boards.map((board) => {
     const currentMember = board.members.find((m) => m.userId === userId);
+    const ownerMember = board.members.find((m) => m.role === 'OWNER');
     return {
       ...board,
-      role: currentMember ? currentMember.role : null
+      role: currentMember ? currentMember.role : null,
+      owner: ownerMember ? ownerMember.user : null
+    };
+  });
+}
+
+async function getSharedBoards(userId) {
+  const boards = await prisma.board.findMany({
+    where: {
+      members: {
+        some: {
+          userId,
+          role: { in: ['EDITOR', 'VIEWER'] }
+        }
+      }
+    },
+    include: {
+      tasks: true,
+      members: {
+        include: {
+          user: { select: safeUserSelect }
+        }
+      }
+    },
+    orderBy: {
+      createdAt: 'desc'
+    }
+  });
+
+  return boards.map((board) => {
+    const currentMember = board.members.find((m) => m.userId === userId);
+    const ownerMember = board.members.find((m) => m.role === 'OWNER');
+    return {
+      ...board,
+      role: currentMember ? currentMember.role : null,
+      owner: ownerMember ? ownerMember.user : null
     };
   });
 }
@@ -170,30 +206,27 @@ async function addBoardMember(boardId, { email, role = 'VIEWER' }) {
   });
 }
 
-async function updateBoardMemberRole(boardId, memberId, role) {
-  const member = await prisma.boardMember.findFirst({
-    where: { id: memberId, boardId }
+async function updateBoardMemberRole(boardId, targetUserId, role) {
+  const member = await prisma.boardMember.findUnique({
+    where: {
+      userId_boardId: { userId: targetUserId, boardId }
+    }
   });
 
   if (!member) {
-    const err = new Error(`Member with ID ${memberId} not found on Board ${boardId}.`);
+    const err = new Error(`User with ID ${targetUserId} is not a member of Board ${boardId}.`);
     err.statusCode = 404;
     throw err;
   }
 
-  if (member.role === 'OWNER' && role !== 'OWNER') {
-    const ownerCount = await prisma.boardMember.count({
-      where: { boardId, role: 'OWNER' }
-    });
-    if (ownerCount <= 1) {
-      const err = new Error('Cannot change role of the sole owner of the board.');
-      err.statusCode = 400;
-      throw err;
-    }
+  if (member.role === 'OWNER') {
+    const err = new Error('Cannot change the role of the board owner.');
+    err.statusCode = 400;
+    throw err;
   }
 
   return prisma.boardMember.update({
-    where: { id: memberId },
+    where: { id: member.id },
     data: { role },
     include: {
       user: { select: safeUserSelect }
@@ -201,35 +234,33 @@ async function updateBoardMemberRole(boardId, memberId, role) {
   });
 }
 
-async function removeBoardMember(boardId, memberId) {
-  const member = await prisma.boardMember.findFirst({
-    where: { id: memberId, boardId }
+async function removeBoardMember(boardId, targetUserId) {
+  const member = await prisma.boardMember.findUnique({
+    where: {
+      userId_boardId: { userId: targetUserId, boardId }
+    }
   });
 
   if (!member) {
-    const err = new Error(`Member with ID ${memberId} not found on Board ${boardId}.`);
+    const err = new Error(`User with ID ${targetUserId} is not a member of Board ${boardId}.`);
     err.statusCode = 404;
     throw err;
   }
 
   if (member.role === 'OWNER') {
-    const ownerCount = await prisma.boardMember.count({
-      where: { boardId, role: 'OWNER' }
-    });
-    if (ownerCount <= 1) {
-      const err = new Error('Cannot remove the sole owner of the board.');
-      err.statusCode = 400;
-      throw err;
-    }
+    const err = new Error('Cannot remove the board owner.');
+    err.statusCode = 400;
+    throw err;
   }
 
   return prisma.boardMember.delete({
-    where: { id: memberId }
+    where: { id: member.id }
   });
 }
 
 module.exports = {
   getAllBoards,
+  getSharedBoards,
   getBoardById,
   boardExists,
   getBoardMembership,

@@ -4,15 +4,19 @@ import Toolbar from '../components/Toolbar';
 import Canvas from '../components/Canvas';
 import StickyNote from '../components/StickyNote';
 import TaskPanel from '../components/TaskPanel';
+import ShareDialog from '../components/ShareDialog';
 import { useBoard } from '../hooks/useBoard';
 import { useTasks } from '../hooks/useTasks';
 import { exportBoardAsPNG } from '../utils/exportUtils';
+
+const CURSOR_COLORS = ['#ef4444', '#10b981', '#8b5cf6', '#f97316', '#ec4899', '#0ea5e9'];
 
 export default function Whiteboard({ boardId, onBackToBoards }) {
   const [activeTool, setActiveTool] = useState('pen');
   const [color, setColor] = useState('#000000');
   const [strokeWidth, setStrokeWidth] = useState(2);
   const [isTasksOpen, setIsTasksOpen] = useState(true);
+  const [isShareOpen, setIsShareOpen] = useState(false);
 
   const {
     board,
@@ -33,7 +37,13 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
     redo,
     canUndo,
     canRedo,
-    updateBoardName
+    updateBoardName,
+    onlineUsers,
+    remoteCursors,
+    emitCursorMove,
+    socketConnected,
+    connectionStatus,
+    socket
   } = useBoard(boardId);
 
   const {
@@ -45,7 +55,7 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
     addTask,
     updateTask,
     deleteTask
-  } = useTasks(boardId);
+  } = useTasks(boardId, socket);
 
   // Keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z)
   useEffect(() => {
@@ -120,9 +130,18 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
         readOnly={!canEdit}
         onRenameBoard={updateBoardName}
         onBackToBoards={onBackToBoards}
+        onOpenShare={() => setIsShareOpen(true)}
         saveStatus={saveStatus}
         onSaveNow={saveNow}
+        onlineUsers={onlineUsers}
+        socketConnected={socketConnected}
       />
+
+      {connectionStatus === 'reconnecting' && (
+        <div className="reconnecting-banner" role="status" data-testid="reconnecting-banner">
+          ⏳ Connection lost. Reconnecting to live collaboration...
+        </div>
+      )}
 
       <Toolbar
         activeTool={activeTool}
@@ -141,6 +160,7 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
         onToggleTasks={() => setIsTasksOpen((prev) => !prev)}
         tasksCount={tasks.length}
         isTasksOpen={isTasksOpen}
+        readOnly={!canEdit}
       />
 
       <div className="whiteboard-workspace">
@@ -151,6 +171,8 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
             color={color}
             strokeWidth={strokeWidth}
             onCommitShape={addShape}
+            onCursorMove={emitCursorMove}
+            readOnly={!canEdit}
           />
 
           {/* Sticky Notes Overlay */}
@@ -161,8 +183,36 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
                 note={note}
                 onUpdate={updateNote}
                 onDelete={deleteNote}
+                readOnly={!canEdit}
               />
             ))}
+          </div>
+
+          {/* Live Remote Cursors Overlay */}
+          <div className="remote-cursors-overlay" aria-hidden="true">
+            {Object.values(remoteCursors).map((cursor) => {
+              const cursorColor = CURSOR_COLORS[cursor.userId % CURSOR_COLORS.length];
+              return (
+                <div
+                  key={cursor.userId}
+                  className="remote-cursor"
+                  style={{
+                    transform: `translate(${cursor.x}px, ${cursor.y}px)`
+                  }}
+                >
+                  <span
+                    className="remote-cursor-pointer"
+                    style={{ borderBottomColor: cursorColor }}
+                  />
+                  <span
+                    className="remote-cursor-label"
+                    style={{ backgroundColor: cursorColor }}
+                  >
+                    {cursor.name}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -178,8 +228,16 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
           onDeleteTask={deleteTask}
           isOpen={isTasksOpen}
           onClose={() => setIsTasksOpen(false)}
+          readOnly={!canEdit}
         />
       </div>
+
+      <ShareDialog
+        boardId={boardId}
+        isOpen={isShareOpen}
+        onClose={() => setIsShareOpen(false)}
+        isOwner={role === 'OWNER'}
+      />
     </div>
   );
 }

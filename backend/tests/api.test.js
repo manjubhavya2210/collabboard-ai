@@ -358,4 +358,124 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
       .set('Authorization', `Bearer ${alice.token}`);
     expect(del.status).toBe(204);
   });
+
+  // 9. Board Sharing: invite by email, errors (not found / already member), role update, remove by userId
+  test('9. Board sharing - invite by email, handle errors, update role, and remove by userId', async () => {
+    const owner = await registerUser('Owner', 'owner@example.com');
+    const guest = await registerUser('Guest', 'guest@example.com');
+
+    const boardRes = await request(app)
+      .post('/api/boards')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Shared Workspace' });
+    const boardId = boardRes.body.id;
+
+    // Error: email not found -> 404
+    const notFoundRes = await request(app)
+      .post(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'missing@example.com', role: 'VIEWER' });
+    expect(notFoundRes.status).toBe(404);
+    expect(notFoundRes.body.error).toMatch(/no user found/i);
+
+    // Error: invalid role (cannot invite as OWNER) -> 400
+    const badRoleRes = await request(app)
+      .post(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'guest@example.com', role: 'OWNER' });
+    expect(badRoleRes.status).toBe(400);
+
+    // Invite guest as VIEWER -> 201
+    const inviteRes = await request(app)
+      .post(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'guest@example.com', role: 'VIEWER' });
+    expect(inviteRes.status).toBe(201);
+    expect(inviteRes.body.role).toBe('VIEWER');
+    expect(inviteRes.body.user.email).toBe('guest@example.com');
+
+    // Error: already a member -> 409
+    const dupInviteRes = await request(app)
+      .post(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'guest@example.com', role: 'EDITOR' });
+    expect(dupInviteRes.status).toBe(409);
+    expect(dupInviteRes.body.error).toMatch(/already a member/i);
+
+    // List members -> 200 (never returns passwordHash)
+    const membersRes = await request(app)
+      .get(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(membersRes.status).toBe(200);
+    expect(membersRes.body).toHaveLength(2);
+    membersRes.body.forEach((m) => {
+      expect(m.user).not.toHaveProperty('passwordHash');
+    });
+
+    // Update guest role to EDITOR via /:userId -> 200
+    const updateRoleRes = await request(app)
+      .put(`/api/boards/${boardId}/members/${guest.user.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ role: 'EDITOR' });
+    expect(updateRoleRes.status).toBe(200);
+    expect(updateRoleRes.body.role).toBe('EDITOR');
+
+    // Cannot remove owner -> 400
+    const removeOwnerRes = await request(app)
+      .delete(`/api/boards/${boardId}/members/${owner.user.id}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(removeOwnerRes.status).toBe(400);
+
+    // Remove guest by userId -> 204
+    const removeGuestRes = await request(app)
+      .delete(`/api/boards/${boardId}/members/${guest.user.id}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(removeGuestRes.status).toBe(204);
+
+    // Removed guest loses access -> 403
+    const guestAfterRemoval = await request(app)
+      .get(`/api/boards/${boardId}`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    expect(guestAfterRemoval.status).toBe(403);
+  });
+
+  // 10. GET /api/boards/shared - returns only boards shared with current user
+  test('10. GET /api/boards/shared - returns boards shared with user excluding owned boards', async () => {
+    const alice = await registerUser('Alice', 'alice@example.com');
+    const bob = await registerUser('Bob', 'bob@example.com');
+
+    // Alice owns Board A; Bob owns Board B
+    const boardA = (
+      await request(app)
+        .post('/api/boards')
+        .set('Authorization', `Bearer ${alice.token}`)
+        .send({ name: 'Alice Owned Board' })
+    ).body;
+
+    const boardB = (
+      await request(app)
+        .post('/api/boards')
+        .set('Authorization', `Bearer ${bob.token}`)
+        .send({ name: 'Bob Shared Board' })
+    ).body;
+
+    // Bob shares Board B with Alice as VIEWER
+    await request(app)
+      .post(`/api/boards/${boardB.id}/members`)
+      .set('Authorization', `Bearer ${bob.token}`)
+      .send({ email: 'alice@example.com', role: 'VIEWER' });
+
+    const sharedRes = await request(app)
+      .get('/api/boards/shared')
+      .set('Authorization', `Bearer ${alice.token}`);
+
+    expect(sharedRes.status).toBe(200);
+    expect(sharedRes.body).toHaveLength(1);
+    expect(sharedRes.body[0].id).toBe(boardB.id);
+    expect(sharedRes.body[0].role).toBe('VIEWER');
+    expect(sharedRes.body[0].owner.email).toBe('bob@example.com');
+
+    // Verify Alice's owned board is not in shared list
+    expect(sharedRes.body.find((b) => b.id === boardA.id)).toBeUndefined();
+  });
 });

@@ -24,6 +24,13 @@ async function getById(req, res, next) {
 async function create(req, res, next) {
   try {
     const task = await taskService.createTask(req.boardId, req.body);
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`board:${req.boardId}`).emit('task:created', {
+        boardId: req.boardId,
+        task
+      });
+    }
     res.status(201).json(task);
   } catch (err) {
     next(err);
@@ -37,6 +44,13 @@ async function update(req, res, next) {
       return res.status(404).json({ error: `Task with ID ${req.taskId} not found on Board ${req.boardId}.` });
     }
     const updated = await taskService.updateTask(req.boardId, req.taskId, req.body);
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`board:${req.boardId}`).emit('task:updated', {
+        boardId: req.boardId,
+        task: updated
+      });
+    }
     res.json(updated);
   } catch (err) {
     next(err);
@@ -50,6 +64,13 @@ async function deleteTask(req, res, next) {
       return res.status(404).json({ error: `Task with ID ${req.taskId} not found on Board ${req.boardId}.` });
     }
     await taskService.deleteTask(req.boardId, req.taskId);
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`board:${req.boardId}`).emit('task:deleted', {
+        boardId: req.boardId,
+        taskId: req.taskId
+      });
+    }
     res.status(204).send();
   } catch (err) {
     next(err);

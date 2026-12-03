@@ -9,6 +9,15 @@ async function getAll(req, res, next) {
   }
 }
 
+async function getShared(req, res, next) {
+  try {
+    const boards = await boardService.getSharedBoards(req.user.id);
+    res.json(boards);
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function getById(req, res, next) {
   try {
     const board = await boardService.getBoardById(req.boardId, req.user.id);
@@ -33,6 +42,10 @@ async function create(req, res, next) {
 async function update(req, res, next) {
   try {
     const updated = await boardService.updateBoard(req.boardId, req.body);
+    const boardStore = req.app.get('boardStore');
+    if (boardStore && req.body.data !== undefined) {
+      boardStore.syncFromExternalUpdate(req.boardId, updated.data);
+    }
     res.json(updated);
   } catch (err) {
     next(err);
@@ -70,7 +83,7 @@ async function updateMember(req, res, next) {
   try {
     const updated = await boardService.updateBoardMemberRole(
       req.boardId,
-      req.memberId,
+      req.userId,
       req.body.role
     );
     res.json(updated);
@@ -81,7 +94,7 @@ async function updateMember(req, res, next) {
 
 async function removeMember(req, res, next) {
   try {
-    await boardService.removeBoardMember(req.boardId, req.memberId);
+    await boardService.removeBoardMember(req.boardId, req.userId);
     res.status(204).send();
   } catch (err) {
     next(err);
@@ -90,6 +103,7 @@ async function removeMember(req, res, next) {
 
 module.exports = {
   getAll,
+  getShared,
   getById,
   create,
   update,

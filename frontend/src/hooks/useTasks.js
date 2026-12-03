@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../utils/api';
 
-export function useTasks(boardId) {
+export function useTasks(boardId, socket = null) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -30,6 +30,41 @@ export function useTasks(boardId) {
     fetchTasks();
   }, [fetchTasks]);
 
+  // Listen for server-generated task sync events
+  useEffect(() => {
+    if (!socket || !boardId) return;
+
+    const handleTaskCreated = (payload) => {
+      if (payload?.boardId !== boardId || !payload.task) return;
+      setTasks((prev) => {
+        if (prev.some((t) => t.id === payload.task.id)) return prev;
+        return [payload.task, ...prev];
+      });
+    };
+
+    const handleTaskUpdated = (payload) => {
+      if (payload?.boardId !== boardId || !payload.task) return;
+      setTasks((prev) =>
+        prev.map((t) => (t.id === payload.task.id ? payload.task : t))
+      );
+    };
+
+    const handleTaskDeleted = (payload) => {
+      if (payload?.boardId !== boardId || !payload.taskId) return;
+      setTasks((prev) => prev.filter((t) => t.id !== payload.taskId));
+    };
+
+    socket.on('task:created', handleTaskCreated);
+    socket.on('task:updated', handleTaskUpdated);
+    socket.on('task:deleted', handleTaskDeleted);
+
+    return () => {
+      socket.off('task:created', handleTaskCreated);
+      socket.off('task:updated', handleTaskUpdated);
+      socket.off('task:deleted', handleTaskDeleted);
+    };
+  }, [socket, boardId]);
+
   const addTask = useCallback(async ({ title, priority = 'MEDIUM', status = 'TODO' }) => {
     if (!boardId || !title.trim()) return;
     setError(null);
@@ -43,7 +78,7 @@ export function useTasks(boardId) {
         throw new Error(errData.error || 'Failed to create task');
       }
       const newTask = await res.json();
-      setTasks((prev) => [newTask, ...prev]);
+      setTasks((prev) => (prev.some((t) => t.id === newTask.id) ? prev : [newTask, ...prev]));
       return newTask;
     } catch (err) {
       setError(err.message);

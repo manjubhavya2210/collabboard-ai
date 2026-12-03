@@ -6,12 +6,17 @@ export default function Canvas({
   activeTool = 'pen',
   color = '#000000',
   strokeWidth = 2,
-  onCommitShape
+  onCommitShape,
+  onCursorMove,
+  readOnly = false
 }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const isDrawingRef = useRef(false);
   const currentShapeRef = useRef(null);
+  const lastCursorSentRef = useRef(0);
+  const shapesRef = useRef(shapes);
+  shapesRef.current = shapes;
   const [dimensions, setDimensions] = useState({ width: 800, height: 600 });
 
   // Handle Resize and DevicePixelRatio
@@ -35,12 +40,12 @@ export default function Canvas({
     if (ctx) {
       ctx.resetTransform?.();
       ctx.scale(dpr, dpr);
-      drawAll(ctx, shapes, width, height);
+      drawAll(ctx, shapesRef.current, width, height);
       if (currentShapeRef.current) {
         drawShape(ctx, currentShapeRef.current);
       }
     }
-  }, [shapes]);
+  }, []);
 
   useEffect(() => {
     updateCanvasDimensions();
@@ -76,7 +81,7 @@ export default function Canvas({
   };
 
   const handlePointerDown = (e) => {
-    if (e.button !== 0) return; // Only primary mouse button
+    if (readOnly || e.button !== 0) return; // Read-only or non-primary mouse button
     isDrawingRef.current = true;
     const { x, y } = getCoordinates(e);
 
@@ -131,8 +136,18 @@ export default function Canvas({
   };
 
   const handlePointerMove = (e) => {
-    if (!isDrawingRef.current || !currentShapeRef.current || !canvasRef.current) return;
     const { x, y } = getCoordinates(e);
+
+    // Emit live cursor coordinates (throttled ~30ms)
+    if (typeof onCursorMove === 'function') {
+      const now = Date.now();
+      if (now - lastCursorSentRef.current >= 30) {
+        lastCursorSentRef.current = now;
+        onCursorMove(Math.round(x), Math.round(y));
+      }
+    }
+
+    if (!isDrawingRef.current || !currentShapeRef.current || !canvasRef.current) return;
     const shape = currentShapeRef.current;
 
     switch (shape.type) {
@@ -180,7 +195,7 @@ export default function Canvas({
     <div className="canvas-wrapper" ref={containerRef}>
       <canvas
         ref={canvasRef}
-        className={`whiteboard-canvas cursor-${activeTool}`}
+        className={`whiteboard-canvas ${readOnly ? 'cursor-readonly' : `cursor-${activeTool}`}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrawing}

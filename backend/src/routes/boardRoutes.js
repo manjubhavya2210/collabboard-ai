@@ -14,6 +14,9 @@ const {
 // All board routes require authentication
 router.use(authenticate);
 
+// Shared boards list (must come before /:boardId)
+router.get('/shared', boardController.getShared);
+
 // Nested task routes: /api/boards/:boardId/tasks
 router.use('/:boardId/tasks', taskRoutes);
 
@@ -55,17 +58,17 @@ router.post(
   boardController.addMember
 );
 router.put(
-  '/:boardId/members/:memberId',
+  '/:boardId/members/:userId',
   validateIntegerParam('boardId'),
-  validateIntegerParam('memberId'),
+  validateIntegerParam('userId'),
   authorizeBoard(['OWNER']),
   validateMemberUpdate,
   boardController.updateMember
 );
 router.delete(
-  '/:boardId/members/:memberId',
+  '/:boardId/members/:userId',
   validateIntegerParam('boardId'),
-  validateIntegerParam('memberId'),
+  validateIntegerParam('userId'),
   authorizeBoard(['OWNER']),
   boardController.removeMember
 );
