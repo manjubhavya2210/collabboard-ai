@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 
 export default function Header({
   boardName = 'Whiteboard',
+  role = 'OWNER',
+  readOnly = false,
   onRenameBoard,
   onBackToBoards,
   saveStatus = 'saved',
   onSaveNow
 }) {
+  const { user, logout } = useAuth();
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(boardName);
 
@@ -20,6 +24,9 @@ export default function Header({
   };
 
   const renderStatus = () => {
+    if (readOnly) {
+      return <span className="save-status readonly">👁️ View Only</span>;
+    }
     switch (saveStatus) {
       case 'saving':
         return <span className="save-status saving">⏳ Saving...</span>;
@@ -49,7 +56,7 @@ export default function Header({
           ← All Boards
         </button>
         <div className="board-title-wrapper">
-          {isEditingTitle ? (
+          {isEditingTitle && !readOnly ? (
             <input
               type="text"
               className="board-title-edit-input"
@@ -69,26 +76,38 @@ export default function Header({
             <h1
               className="board-title-heading"
               onClick={() => {
+                if (readOnly) return;
                 setTitleValue(boardName);
                 setIsEditingTitle(true);
               }}
-              title="Click to rename board"
+              title={readOnly ? boardName : 'Click to rename board'}
             >
-              {boardName} ✏️
+              {boardName} {!readOnly && '✏️'}
             </h1>
           )}
         </div>
+        <span className={`role-pill role-${String(role).toLowerCase()}`}>{role}</span>
       </div>
 
       <div className="header-right">
         {renderStatus()}
-        <button
-          className="save-now-btn"
-          onClick={onSaveNow}
-          title="Save changes immediately"
-          disabled={saveStatus === 'saving' || saveStatus === 'saved'}
-        >
-          Save Now
+        {!readOnly && (
+          <button
+            className="save-now-btn"
+            onClick={onSaveNow}
+            title="Save changes immediately"
+            disabled={saveStatus === 'saving' || saveStatus === 'saved'}
+          >
+            Save Now
+          </button>
+        )}
+        {user && (
+          <span className="user-badge" title={user.email}>
+            👤 {user.name}
+          </span>
+        )}
+        <button className="logout-btn" onClick={logout}>
+          Log Out
         </button>
       </div>
     </header>

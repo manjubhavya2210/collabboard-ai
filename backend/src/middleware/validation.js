@@ -1,5 +1,7 @@
 const VALID_STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'];
 const VALID_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
+const VALID_ROLES = ['OWNER', 'EDITOR', 'VIEWER'];
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validateIntegerParam(paramName) {
   return (req, res, next) => {
@@ -13,6 +15,66 @@ function validateIntegerParam(paramName) {
     req[paramName] = parsed;
     next();
   };
+}
+
+function validateRegister(req, res, next) {
+  const { name, email, password } = req.body;
+
+  if (!name || typeof name !== 'string' || name.trim() === '') {
+    return res.status(400).json({ error: "Field 'name' is required and must be a non-empty string." });
+  }
+
+  if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
+    return res.status(400).json({ error: "Field 'email' is required and must be a valid email address." });
+  }
+
+  if (!password || typeof password !== 'string' || password.length < 6) {
+    return res.status(400).json({ error: "Field 'password' is required and must be at least 6 characters long." });
+  }
+
+  next();
+}
+
+function validateLogin(req, res, next) {
+  const { email, password } = req.body;
+
+  if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
+    return res.status(400).json({ error: "Field 'email' is required and must be a valid email address." });
+  }
+
+  if (!password || typeof password !== 'string' || password === '') {
+    return res.status(400).json({ error: "Field 'password' is required." });
+  }
+
+  next();
+}
+
+function validateMemberAdd(req, res, next) {
+  const { email, role } = req.body;
+
+  if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
+    return res.status(400).json({ error: "Field 'email' is required and must be a valid email address." });
+  }
+
+  if (role !== undefined && !VALID_ROLES.includes(role)) {
+    return res.status(400).json({
+      error: `Invalid role '${role}'. Must be one of: ${VALID_ROLES.join(', ')}.`
+    });
+  }
+
+  next();
+}
+
+function validateMemberUpdate(req, res, next) {
+  const { role } = req.body;
+
+  if (!role || !VALID_ROLES.includes(role)) {
+    return res.status(400).json({
+      error: `Field 'role' is required and must be one of: ${VALID_ROLES.join(', ')}.`
+    });
+  }
+
+  next();
 }
 
 function validateBoardCreate(req, res, next) {
@@ -116,7 +178,14 @@ function validateTaskUpdate(req, res, next) {
 }
 
 module.exports = {
+  VALID_STATUSES,
+  VALID_PRIORITIES,
+  VALID_ROLES,
   validateIntegerParam,
+  validateRegister,
+  validateLogin,
+  validateMemberAdd,
+  validateMemberUpdate,
   validateBoardCreate,
   validateBoardUpdate,
   validateTaskCreate,

@@ -1,6 +1,8 @@
 process.env.DATABASE_URL = 'file:./test.db';
+process.env.JWT_SECRET = 'test-jwt-secret-key';
 
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
 const { execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -19,227 +21,341 @@ const prisma = require('../src/prisma');
 
 beforeEach(async () => {
   await prisma.task.deleteMany();
+  await prisma.boardMember.deleteMany();
   await prisma.board.deleteMany();
+  await prisma.user.deleteMany();
 });
 
 afterAll(async () => {
   await prisma.$disconnect();
-  // Clean up test db file if desired
   const testDbPath = path.resolve(__dirname, '../prisma/test.db');
   const testDbLocal = path.resolve(__dirname, '../test.db');
   if (fs.existsSync(testDbPath)) try { fs.unlinkSync(testDbPath); } catch (e) {}
   if (fs.existsSync(testDbLocal)) try { fs.unlinkSync(testDbLocal); } catch (e) {}
 });
 
-describe('CollabBoard API Test Suite', () => {
-  // Test 1: Board Creation
-  test('1. POST /api/boards - successfully creates a board with valid data', async () => {
+async function registerUser(name, email, password = 'password123') {
+  const res = await request(app)
+    .post('/api/auth/register')
+    .send({ name, email, password });
+  return res.body;
+}
+
+describe('CollabBoard Auth & RBAC API Test Suite', () => {
+  // 1. Register & Legacy Board Ownership Assignment
+  test('1. POST /api/auth/register - creates user, hides passwordHash, and assigns legacy boards to first user as OWNER', async () => {
+    // Seed an unowned Version 1 board before any user exists
+    const legacyBoard = await prisma.board.create({
+      data: { name: 'Legacy V1 Board', data: JSON.stringify({ shapes: [{ type: 'line' }] }) }
+    });
+
     const res = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Alice Owner',
+        email: 'alice@example.com',
+        password: 'password123'
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toHaveProperty('token');
+    expect(res.body.user).toMatchObject({ name: 'Alice Owner', email: 'alice@example.com' });
+    expect(res.body.user).not.toHaveProperty('passwordHash');
+
+    // First user should now own the legacy board
+    const boardsRes = await request(app)
+      .get('/api/boards')
+      .set('Authorization', `Bearer ${res.body.token}`);
+    expect(boardsRes.status).toBe(200);
+    expect(boardsRes.body).toHaveLength(1);
+    expect(boardsRes.body[0].id).toBe(legacyBoard.id);
+    expect(boardsRes.body[0].role).toBe('OWNER');
+
+    // Second user must NOT inherit legacy boards
+    const bobRes = await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Bob', email: 'bob@example.com', password: 'password123' });
+    expect(bobRes.status).toBe(201);
+
+    const bobBoardsRes = await request(app)
+      .get('/api/boards')
+      .set('Authorization', `Bearer ${bobRes.body.token}`);
+    expect(bobBoardsRes.status).toBe(200);
+    expect(bobBoardsRes.body).toHaveLength(0);
+  });
+
+  // 2. Register validation & duplicate email
+  test('2. POST /api/auth/register - returns 400 on invalid input and 409 on duplicate email', async () => {
+    const invalidRes = await request(app)
+      .post('/api/auth/register')
+      .send({ name: '', email: 'not-an-email', password: '123' });
+    expect(invalidRes.status).toBe(400);
+    expect(invalidRes.body).toHaveProperty('error');
+
+    await registerUser('Alice', 'alice@example.com');
+    const dupRes = await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Alice 2', email: 'ALICE@example.com', password: 'password123' });
+    expect(dupRes.status).toBe(409);
+  });
+
+  // 3. Login & /me & Expired/Invalid Token Handling
+  test('3. POST /api/auth/login & GET /api/auth/me - authenticates and handles expired/invalid tokens', async () => {
+    await registerUser('Alice', 'alice@example.com', 'secret123');
+
+    const badLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'alice@example.com', password: 'wrongpassword' });
+    expect(badLogin.status).toBe(401);
+
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'alice@example.com', password: 'secret123' });
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body).toHaveProperty('token');
+    expect(loginRes.body.user).not.toHaveProperty('passwordHash');
+
+    const meRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${loginRes.body.token}`);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.user.email).toBe('alice@example.com');
+    expect(meRes.body.user).not.toHaveProperty('passwordHash');
+
+    // Expired token check
+    const expiredToken = jwt.sign(
+      { userId: loginRes.body.user.id, email: 'alice@example.com' },
+      process.env.JWT_SECRET,
+      { expiresIn: '-10s' }
+    );
+    const expiredRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${expiredToken}`);
+    expect(expiredRes.status).toBe(401);
+    expect(expiredRes.body.error).toMatch(/expired/i);
+
+    // Invalid token check
+    const invalidRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', 'Bearer bad.token.here');
+    expect(invalidRes.status).toBe(401);
+  });
+
+  // 4. Unauthenticated requests blocked on boards and tasks
+  test('4. Unauthenticated requests to /api/boards and tasks return 401', async () => {
+    const bRes = await request(app).get('/api/boards');
+    expect(bRes.status).toBe(401);
+
+    const tRes = await request(app).get('/api/boards/1/tasks');
+    expect(tRes.status).toBe(401);
+  });
+
+  // 5. Board CRUD & Creator becomes OWNER
+  test('5. Board CRUD - creator becomes OWNER, updates, persists shapes/notes, and cascades delete', async () => {
+    const alice = await registerUser('Alice', 'alice@example.com');
+
+    // Create board
+    const createRes = await request(app)
       .post('/api/boards')
+      .set('Authorization', `Bearer ${alice.token}`)
       .send({
         name: 'Sprint Planning',
-        data: JSON.stringify({ shapes: [], notes: [] })
+        data: JSON.stringify({ shapes: [{ type: 'rect' }], notes: [{ id: 'n1', text: 'Note' }] })
       });
 
-    expect(res.status).toBe(201);
-    expect(res.body).toHaveProperty('id');
-    expect(res.body.name).toBe('Sprint Planning');
-    expect(res.body.data).toBe(JSON.stringify({ shapes: [], notes: [] }));
-  });
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.role).toBe('OWNER');
+    const boardId = createRes.body.id;
 
-  // Test 2: Board Validation Error
-  test('2. POST /api/boards - returns 400 when name is missing or empty', async () => {
-    const res = await request(app)
-      .post('/api/boards')
-      .send({ data: '{}' });
+    // Update board
+    const updateRes = await request(app)
+      .put(`/api/boards/${boardId}`)
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({ name: 'Updated Sprint Board' });
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body.name).toBe('Updated Sprint Board');
 
-    expect(res.status).toBe(400);
-    expect(res.body).toHaveProperty('error');
-    expect(res.body.error).toContain('name');
-  });
+    // Add task and verify persistence on GET
+    const taskRes = await request(app)
+      .post(`/api/boards/${boardId}/tasks`)
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({ title: 'Design ERD', priority: 'HIGH', status: 'TODO' });
+    expect(taskRes.status).toBe(201);
 
-  // Test 3: List Boards
-  test('3. GET /api/boards - returns list of all boards', async () => {
-    await prisma.board.create({ data: { name: 'Board 1', data: '{}' } });
-    await prisma.board.create({ data: { name: 'Board 2', data: '{}' } });
-
-    const res = await request(app).get('/api/boards');
-    expect(res.status).toBe(200);
-    expect(Array.isArray(res.body)).toBe(true);
-    expect(res.body.length).toBe(2);
-  });
-
-  // Test 4: Get Board By ID
-  test('4. GET /api/boards/:id - returns board by id with child tasks', async () => {
-    const created = await prisma.board.create({
-      data: {
-        name: 'Architecture Board',
-        data: '{}',
-        tasks: {
-          create: [{ title: 'Design ERD', status: 'TODO', priority: 'HIGH' }]
-        }
-      }
-    });
-
-    const res = await request(app).get(`/api/boards/${created.id}`);
-    expect(res.status).toBe(200);
-    expect(res.body.id).toBe(created.id);
-    expect(res.body.name).toBe('Architecture Board');
-    expect(res.body.tasks.length).toBe(1);
-  });
-
-  // Test 5: Update Board
-  test('5. PUT /api/boards/:id - updates board name and canvas data', async () => {
-    const created = await prisma.board.create({
-      data: { name: 'Old Board Name', data: '{}' }
-    });
-
-    const res = await request(app)
-      .put(`/api/boards/${created.id}`)
-      .send({
-        name: 'New Board Name',
-        data: JSON.stringify({ shapes: [{ type: 'rect' }] })
-      });
-
-    expect(res.status).toBe(200);
-    expect(res.body.name).toBe('New Board Name');
-    expect(res.body.data).toContain('rect');
-  });
-
-  // Test 6: Board 404 Not Found
-  test('6. GET /api/boards/:id - returns 404 for non-existent board', async () => {
-    const res = await request(app).get('/api/boards/999999');
-    expect(res.status).toBe(404);
-    expect(res.body).toHaveProperty('error');
-  });
-
-  // Test 7: Task Creation
-  test('7. POST /api/boards/:boardId/tasks - creates a task under board', async () => {
-    const board = await prisma.board.create({ data: { name: 'Dev Board', data: '{}' } });
-
-    const res = await request(app)
-      .post(`/api/boards/${board.id}/tasks`)
-      .send({
-        title: 'Implement Authentication',
-        priority: 'HIGH',
-        status: 'IN_PROGRESS'
-      });
-
-    expect(res.status).toBe(201);
-    expect(res.body).toHaveProperty('id');
-    expect(res.body.boardId).toBe(board.id);
-    expect(res.body.title).toBe('Implement Authentication');
-    expect(res.body.status).toBe('IN_PROGRESS');
-    expect(res.body.priority).toBe('HIGH');
-  });
-
-  // Test 8: Task Validation Error (invalid status and priority)
-  test('8. POST /api/boards/:boardId/tasks - returns 400 on invalid status or priority', async () => {
-    const board = await prisma.board.create({ data: { name: 'Dev Board', data: '{}' } });
-
-    const res = await request(app)
-      .post(`/api/boards/${board.id}/tasks`)
-      .send({
-        title: 'Task with invalid status',
-        status: 'INVALID_STATUS'
-      });
-
-    expect(res.status).toBe(400);
-    expect(res.body.error).toContain('status');
-  });
-
-  // Test 9: Task Update
-  test('9. PUT /api/boards/:boardId/tasks/:taskId - updates task title, status, and priority', async () => {
-    const board = await prisma.board.create({
-      data: {
-        name: 'Dev Board',
-        tasks: {
-          create: [{ title: 'Initial Task', status: 'TODO', priority: 'LOW' }]
-        }
-      },
-      include: { tasks: true }
-    });
-    const taskId = board.tasks[0].id;
-
-    const res = await request(app)
-      .put(`/api/boards/${board.id}/tasks/${taskId}`)
-      .send({
-        title: 'Completed Task',
-        status: 'DONE',
-        priority: 'HIGH'
-      });
-
-    expect(res.status).toBe(200);
-    expect(res.body.title).toBe('Completed Task');
-    expect(res.body.status).toBe('DONE');
-    expect(res.body.priority).toBe('HIGH');
-  });
-
-  // Test 10: Task 404 Not Found
-  test('10. GET /api/boards/:boardId/tasks/:taskId - returns 404 for non-existent task', async () => {
-    const board = await prisma.board.create({ data: { name: 'Dev Board', data: '{}' } });
-
-    const res = await request(app).get(`/api/boards/${board.id}/tasks/999999`);
-    expect(res.status).toBe(404);
-  });
-
-  // Test 11: Task and Board Deletion with Cascade
-  test('11. DELETE /api/boards/:id - cascades deletion to all board tasks', async () => {
-    const board = await prisma.board.create({
-      data: {
-        name: 'Board to Delete',
-        tasks: {
-          create: [
-            { title: 'Task 1', status: 'TODO' },
-            { title: 'Task 2', status: 'DONE' }
-          ]
-        }
-      },
-      include: { tasks: true }
-    });
-
-    const res = await request(app).delete(`/api/boards/${board.id}`);
-    expect(res.status).toBe(204);
-
-    // Verify board is gone
-    const checkBoard = await prisma.board.findUnique({ where: { id: board.id } });
-    expect(checkBoard).toBeNull();
-
-    // Verify tasks are cascaded
-    const checkTasks = await prisma.task.findMany({ where: { boardId: board.id } });
-    expect(checkTasks.length).toBe(0);
-  });
-
-  // Test 12: Data Persistence & Reloading of Shapes + Sticky Notes
-  test('12. PUT & GET /api/boards/:id - shapes and sticky notes persist exactly after save & reload', async () => {
-    const board = await prisma.board.create({ data: { name: 'Persistence Board', data: '{}' } });
-
-    const complexBoardState = {
-      shapes: [
-        { id: 's1', type: 'pen', points: [{ x: 10, y: 15 }, { x: 20, y: 25 }], color: '#ef4444', strokeWidth: 4 },
-        { id: 's2', type: 'rectangle', x: 50, y: 50, width: 100, height: 80, color: '#3b82f6', strokeWidth: 2 }
-      ],
-      notes: [
-        { id: 'n1', x: 200, y: 150, width: 190, height: 190, text: 'Brainstorming note\nLine 2', color: '#fef08a' }
-      ]
-    };
-
-    // Save state
-    const putRes = await request(app)
-      .put(`/api/boards/${board.id}`)
-      .send({ data: JSON.stringify(complexBoardState) });
-    expect(putRes.status).toBe(200);
-
-    // Simulate page reload by querying board fresh
-    const getRes = await request(app).get(`/api/boards/${board.id}`);
+    const getRes = await request(app)
+      .get(`/api/boards/${boardId}`)
+      .set('Authorization', `Bearer ${alice.token}`);
     expect(getRes.status).toBe(200);
-    const parsedData = JSON.parse(getRes.body.data);
+    expect(getRes.body.tasks).toHaveLength(1);
+    expect(JSON.parse(getRes.body.data).notes[0].text).toBe('Note');
 
-    expect(parsedData.shapes).toHaveLength(2);
-    expect(parsedData.shapes[0].type).toBe('pen');
-    expect(parsedData.shapes[0].points).toEqual([{ x: 10, y: 15 }, { x: 20, y: 25 }]);
-    expect(parsedData.notes).toHaveLength(1);
-    expect(parsedData.notes[0].text).toBe('Brainstorming note\nLine 2');
-    expect(parsedData.notes[0].color).toBe('#fef08a');
+    // Delete board cascades tasks
+    const delRes = await request(app)
+      .delete(`/api/boards/${boardId}`)
+      .set('Authorization', `Bearer ${alice.token}`);
+    expect(delRes.status).toBe(204);
+
+    const checkTasks = await prisma.task.findMany({ where: { boardId } });
+    expect(checkTasks).toHaveLength(0);
+  });
+
+  // 6. Board Validation & 404 Errors
+  test('6. Board validation errors (400) and non-existent board/task (404)', async () => {
+    const alice = await registerUser('Alice', 'alice@example.com');
+
+    const badBoard = await request(app)
+      .post('/api/boards')
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({ data: '{}' });
+    expect(badBoard.status).toBe(400);
+
+    const missingBoard = await request(app)
+      .get('/api/boards/999999')
+      .set('Authorization', `Bearer ${alice.token}`);
+    expect(missingBoard.status).toBe(404);
+
+    const created = await request(app)
+      .post('/api/boards')
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({ name: 'Dev Board' });
+
+    const missingTask = await request(app)
+      .get(`/api/boards/${created.body.id}/tasks/999999`)
+      .set('Authorization', `Bearer ${alice.token}`);
+    expect(missingTask.status).toBe(404);
+  });
+
+  // 7. RBAC: Non-members get 403; VIEWER is read-only; EDITOR can edit content/tasks but not delete board or manage members
+  test('7. RBAC enforcement across OWNER, EDITOR, VIEWER, and non-members', async () => {
+    const owner = await registerUser('Owner', 'owner@example.com');
+    const editor = await registerUser('Editor', 'editor@example.com');
+    const viewer = await registerUser('Viewer', 'viewer@example.com');
+    const outsider = await registerUser('Outsider', 'outsider@example.com');
+
+    const boardRes = await request(app)
+      .post('/api/boards')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Team Board' });
+    const boardId = boardRes.body.id;
+
+    // Non-member cannot access board or tasks
+    const outsiderGet = await request(app)
+      .get(`/api/boards/${boardId}`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderGet.status).toBe(403);
+
+    const outsiderTasks = await request(app)
+      .get(`/api/boards/${boardId}/tasks`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderTasks.status).toBe(403);
+
+    // Owner adds Editor & Viewer
+    const addEditor = await request(app)
+      .post(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'editor@example.com', role: 'EDITOR' });
+    expect(addEditor.status).toBe(201);
+
+    const addViewer = await request(app)
+      .post(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'viewer@example.com', role: 'VIEWER' });
+    expect(addViewer.status).toBe(201);
+
+    // Editor CAN update board and create/update/delete tasks
+    const editorUpdateBoard = await request(app)
+      .put(`/api/boards/${boardId}`)
+      .set('Authorization', `Bearer ${editor.token}`)
+      .send({ name: 'Team Board Edited' });
+    expect(editorUpdateBoard.status).toBe(200);
+
+    const editorCreateTask = await request(app)
+      .post(`/api/boards/${boardId}/tasks`)
+      .set('Authorization', `Bearer ${editor.token}`)
+      .send({ title: 'Editor Task', status: 'IN_PROGRESS', priority: 'MEDIUM' });
+    expect(editorCreateTask.status).toBe(201);
+    const taskId = editorCreateTask.body.id;
+
+    // Editor CANNOT manage memberships or delete board
+    const editorAddMember = await request(app)
+      .post(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${editor.token}`)
+      .send({ email: 'outsider@example.com', role: 'VIEWER' });
+    expect(editorAddMember.status).toBe(403);
+
+    const editorDeleteBoard = await request(app)
+      .delete(`/api/boards/${boardId}`)
+      .set('Authorization', `Bearer ${editor.token}`);
+    expect(editorDeleteBoard.status).toBe(403);
+
+    // Viewer CAN read board & tasks
+    const viewerGetBoard = await request(app)
+      .get(`/api/boards/${boardId}`)
+      .set('Authorization', `Bearer ${viewer.token}`);
+    expect(viewerGetBoard.status).toBe(200);
+
+    const viewerGetTasks = await request(app)
+      .get(`/api/boards/${boardId}/tasks`)
+      .set('Authorization', `Bearer ${viewer.token}`);
+    expect(viewerGetTasks.status).toBe(200);
+
+    // Viewer CANNOT modify board, tasks, or memberships
+    const viewerPutBoard = await request(app)
+      .put(`/api/boards/${boardId}`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .send({ name: 'Hacked' });
+    expect(viewerPutBoard.status).toBe(403);
+
+    const viewerPostTask = await request(app)
+      .post(`/api/boards/${boardId}/tasks`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .send({ title: 'Unauthorized Task' });
+    expect(viewerPostTask.status).toBe(403);
+
+    const viewerPutTask = await request(app)
+      .put(`/api/boards/${boardId}/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .send({ status: 'DONE' });
+    expect(viewerPutTask.status).toBe(403);
+
+    const viewerDeleteTask = await request(app)
+      .delete(`/api/boards/${boardId}/tasks/${taskId}`)
+      .set('Authorization', `Bearer ${viewer.token}`);
+    expect(viewerDeleteTask.status).toBe(403);
+  });
+
+  // 8. Task CRUD & Validation
+  test('8. Task CRUD and status/priority validation', async () => {
+    const alice = await registerUser('Alice', 'alice@example.com');
+    const boardRes = await request(app)
+      .post('/api/boards')
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({ name: 'Tasks Board' });
+    const boardId = boardRes.body.id;
+
+    const badTask = await request(app)
+      .post(`/api/boards/${boardId}/tasks`)
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({ title: 'Bad Task', status: 'INVALID' });
+    expect(badTask.status).toBe(400);
+
+    const created = await request(app)
+      .post(`/api/boards/${boardId}/tasks`)
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({ title: 'Initial Task', status: 'TODO', priority: 'LOW' });
+    expect(created.status).toBe(201);
+
+    const updated = await request(app)
+      .put(`/api/boards/${boardId}/tasks/${created.body.id}`)
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({ title: 'Done Task', status: 'DONE', priority: 'HIGH' });
+    expect(updated.status).toBe(200);
+    expect(updated.body.status).toBe('DONE');
+    expect(updated.body.priority).toBe('HIGH');
+
+    const del = await request(app)
+      .delete(`/api/boards/${boardId}/tasks/${created.body.id}`)
+      .set('Authorization', `Bearer ${alice.token}`);
+    expect(del.status).toBe(204);
   });
 });
