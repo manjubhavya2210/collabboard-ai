@@ -16,6 +16,8 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
 
   const {
     board,
+    role,
+    canEdit,
     loading: boardLoading,
     error: boardError,
     shapes,
@@ -48,7 +50,7 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
   // Keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      // Don't intercept shortcuts when typing in inputs/textareas
+      if (!canEdit) return;
       if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
 
       const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
@@ -69,9 +71,10 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, canUndo, canRedo]);
+  }, [canEdit, undo, redo, canUndo, canRedo]);
 
   const handleAddStickyNote = () => {
+    if (!canEdit) return;
     const newNote = {
       id: Date.now() + Math.random().toString(36).substring(2, 6),
       x: 100 + Math.floor(Math.random() * 80),
@@ -113,6 +116,8 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
     <div className="whiteboard-page" data-testid="whiteboard-page">
       <Header
         boardName={board?.name || 'Untitled Board'}
+        role={role}
+        readOnly={!canEdit}
         onRenameBoard={updateBoardName}
         onBackToBoards={onBackToBoards}
         saveStatus={saveStatus}
@@ -128,8 +133,8 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
         onChangeStrokeWidth={setStrokeWidth}
         onUndo={undo}
         onRedo={redo}
-        canUndo={canUndo}
-        canRedo={canRedo}
+        canUndo={canEdit && canUndo}
+        canRedo={canEdit && canRedo}
         onClear={clearCanvas}
         onAddNote={handleAddStickyNote}
         onExportPNG={handleExportPNG}

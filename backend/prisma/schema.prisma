@@ -7,13 +7,35 @@ generator client {
   provider = "prisma-client-js"
 }
 
+model User {
+  id           Int           @id @default(autoincrement())
+  name         String
+  email        String        @unique
+  passwordHash String
+  createdAt    DateTime      @default(now())
+  memberships  BoardMember[]
+}
+
 model Board {
-  id        Int      @id @default(autoincrement())
+  id        Int           @id @default(autoincrement())
   name      String
-  data      String   @default("{}") // JSON string holding canvas shapes and notes
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  data      String        @default("{}") // JSON string holding canvas shapes and notes
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
   tasks     Task[]
+  members   BoardMember[]
+}
+
+model BoardMember {
+  id      Int    @id @default(autoincrement())
+  userId  Int
+  boardId Int
+  role    String @default("VIEWER") // Valid values: OWNER, EDITOR, VIEWER
+
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  board   Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, boardId])
 }
 
 model Task {

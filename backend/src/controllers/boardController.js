@@ -2,7 +2,7 @@ const boardService = require('../services/boardService');
 
 async function getAll(req, res, next) {
   try {
-    const boards = await boardService.getAllBoards();
+    const boards = await boardService.getAllBoards(req.user.id);
     res.json(boards);
   } catch (err) {
     next(err);
@@ -11,7 +11,7 @@ async function getAll(req, res, next) {
 
 async function getById(req, res, next) {
   try {
-    const board = await boardService.getBoardById(req.boardId);
+    const board = await boardService.getBoardById(req.boardId, req.user.id);
     if (!board) {
       return res.status(404).json({ error: `Board with ID ${req.boardId} not found.` });
     }
@@ -23,7 +23,7 @@ async function getById(req, res, next) {
 
 async function create(req, res, next) {
   try {
-    const board = await boardService.createBoard(req.body);
+    const board = await boardService.createBoard(req.user.id, req.body);
     res.status(201).json(board);
   } catch (err) {
     next(err);
@@ -32,10 +32,6 @@ async function create(req, res, next) {
 
 async function update(req, res, next) {
   try {
-    const existing = await boardService.getBoardById(req.boardId);
-    if (!existing) {
-      return res.status(404).json({ error: `Board with ID ${req.boardId} not found.` });
-    }
     const updated = await boardService.updateBoard(req.boardId, req.body);
     res.json(updated);
   } catch (err) {
@@ -45,11 +41,47 @@ async function update(req, res, next) {
 
 async function deleteBoard(req, res, next) {
   try {
-    const existing = await boardService.getBoardById(req.boardId);
-    if (!existing) {
-      return res.status(404).json({ error: `Board with ID ${req.boardId} not found.` });
-    }
     await boardService.deleteBoard(req.boardId);
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getMembers(req, res, next) {
+  try {
+    const members = await boardService.getBoardMembers(req.boardId);
+    res.json(members);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function addMember(req, res, next) {
+  try {
+    const member = await boardService.addBoardMember(req.boardId, req.body);
+    res.status(201).json(member);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateMember(req, res, next) {
+  try {
+    const updated = await boardService.updateBoardMemberRole(
+      req.boardId,
+      req.memberId,
+      req.body.role
+    );
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function removeMember(req, res, next) {
+  try {
+    await boardService.removeBoardMember(req.boardId, req.memberId);
     res.status(204).send();
   } catch (err) {
     next(err);
@@ -61,5 +93,9 @@ module.exports = {
   getById,
   create,
   update,
-  delete: deleteBoard
+  delete: deleteBoard,
+  getMembers,
+  addMember,
+  updateMember,
+  removeMember
 };

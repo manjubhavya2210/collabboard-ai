@@ -1,12 +1,7 @@
-const boardService = require('../services/boardService');
 const taskService = require('../services/taskService');
 
 async function getAll(req, res, next) {
   try {
-    const board = await boardService.getBoardById(req.boardId);
-    if (!board) {
-      return res.status(404).json({ error: `Board with ID ${req.boardId} not found.` });
-    }
     const tasks = await taskService.getTasksByBoardId(req.boardId);
     res.json(tasks);
   } catch (err) {
@@ -16,10 +11,6 @@ async function getAll(req, res, next) {
 
 async function getById(req, res, next) {
   try {
-    const board = await boardService.getBoardById(req.boardId);
-    if (!board) {
-      return res.status(404).json({ error: `Board with ID ${req.boardId} not found.` });
-    }
     const task = await taskService.getTaskById(req.boardId, req.taskId);
     if (!task) {
       return res.status(404).json({ error: `Task with ID ${req.taskId} not found on Board ${req.boardId}.` });
@@ -32,10 +23,6 @@ async function getById(req, res, next) {
 
 async function create(req, res, next) {
   try {
-    const board = await boardService.getBoardById(req.boardId);
-    if (!board) {
-      return res.status(404).json({ error: `Board with ID ${req.boardId} not found.` });
-    }
     const task = await taskService.createTask(req.boardId, req.body);
     res.status(201).json(task);
   } catch (err) {
@@ -45,10 +32,6 @@ async function create(req, res, next) {
 
 async function update(req, res, next) {
   try {
-    const board = await boardService.getBoardById(req.boardId);
-    if (!board) {
-      return res.status(404).json({ error: `Board with ID ${req.boardId} not found.` });
-    }
     const task = await taskService.getTaskById(req.boardId, req.taskId);
     if (!task) {
       return res.status(404).json({ error: `Task with ID ${req.taskId} not found on Board ${req.boardId}.` });
@@ -62,10 +45,6 @@ async function update(req, res, next) {
 
 async function deleteTask(req, res, next) {
   try {
-    const board = await boardService.getBoardById(req.boardId);
-    if (!board) {
-      return res.status(404).json({ error: `Board with ID ${req.boardId} not found.` });
-    }
     const task = await taskService.getTaskById(req.boardId, req.taskId);
     if (!task) {
       return res.status(404).json({ error: `Task with ID ${req.taskId} not found on Board ${req.boardId}.` });

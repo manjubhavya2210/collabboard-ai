@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { apiFetch } from '../utils/api';
 
 export function useTasks(boardId) {
   const [tasks, setTasks] = useState([]);
@@ -11,9 +12,10 @@ export function useTasks(boardId) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/boards/${boardId}/tasks`);
+      const res = await apiFetch(`/api/boards/${boardId}/tasks`);
       if (!res.ok) {
-        throw new Error(`Failed to load tasks (${res.status})`);
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to load tasks (${res.status})`);
       }
       const data = await res.json();
       setTasks(data);
@@ -32,9 +34,8 @@ export function useTasks(boardId) {
     if (!boardId || !title.trim()) return;
     setError(null);
     try {
-      const res = await fetch(`/api/boards/${boardId}/tasks`, {
+      const res = await apiFetch(`/api/boards/${boardId}/tasks`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, priority, status })
       });
       if (!res.ok) {
@@ -53,9 +54,8 @@ export function useTasks(boardId) {
     if (!boardId || !taskId) return;
     setError(null);
     try {
-      const res = await fetch(`/api/boards/${boardId}/tasks/${taskId}`, {
+      const res = await apiFetch(`/api/boards/${boardId}/tasks/${taskId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates)
       });
       if (!res.ok) {
@@ -74,11 +74,12 @@ export function useTasks(boardId) {
     if (!boardId || !taskId) return;
     setError(null);
     try {
-      const res = await fetch(`/api/boards/${boardId}/tasks/${taskId}`, {
+      const res = await apiFetch(`/api/boards/${boardId}/tasks/${taskId}`, {
         method: 'DELETE'
       });
       if (!res.ok) {
-        throw new Error('Failed to delete task');
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to delete task');
       }
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
     } catch (err) {

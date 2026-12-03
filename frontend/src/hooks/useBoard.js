@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { apiFetch } from '../utils/api';
 import {
   createHistory,
   pushState,
@@ -19,7 +20,9 @@ export function useBoard(boardId) {
   const debounceTimerRef = useRef(null);
   const isInitialLoadRef = useRef(true);
   const presentRef = useRef(history.present);
+  const canEditRef = useRef(true);
   presentRef.current = history.present;
+  canEditRef.current = board?.role !== 'VIEWER';
 
   // Load board from backend
   const fetchBoard = useCallback(async () => {
@@ -27,9 +30,10 @@ export function useBoard(boardId) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/boards/${boardId}`);
+      const res = await apiFetch(`/api/boards/${boardId}`);
       if (!res.ok) {
-        throw new Error(`Failed to load board (${res.status})`);
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to load board (${res.status})`);
       }
       const data = await res.json();
       setBoard(data);
@@ -63,12 +67,11 @@ export function useBoard(boardId) {
 
   // Persist to backend
   const saveToBackend = useCallback(async (stateToSave) => {
-    if (!boardId) return;
+    if (!boardId || !canEditRef.current) return;
     setSaveStatus('saving');
     try {
-      const res = await fetch(`/api/boards/${boardId}`, {
+      const res = await apiFetch(`/api/boards/${boardId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ data: JSON.stringify(stateToSave) })
       });
       if (!res.ok) {
@@ -88,6 +91,10 @@ export function useBoard(boardId) {
       return;
     }
 
+    if (!canEditRef.current) {
+      return;
+    }
+
     setSaveStatus('unsaved');
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
@@ -100,8 +107,9 @@ export function useBoard(boardId) {
     return () => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
-        // Flush any pending unsaved changes immediately on unmount
-        saveToBackend(presentRef.current);
+        if (canEditRef.current) {
+          saveToBackend(presentRef.current);
+        }
       }
     };
   }, [history.present, saveToBackend]);
@@ -116,6 +124,7 @@ export function useBoard(boardId) {
 
   // Actions
   const addShape = useCallback((shape) => {
+    if (!canEditRef.current) return;
     setHistory((prev) => {
       const nextPresent = {
         ...prev.present,
@@ -126,16 +135,18 @@ export function useBoard(boardId) {
   }, []);
 
   const clearCanvas = useCallback(() => {
+    if (!canEditRef.current) return;
     setHistory((prev) => {
       const nextPresent = {
         ...prev.present,
-        shapes: [] // Notes preserved or canvas cleared
+        shapes: []
       };
       return pushState(prev, nextPresent);
     });
   }, []);
 
   const addNote = useCallback((note) => {
+    if (!canEditRef.current) return;
     setHistory((prev) => {
       const nextPresent = {
         ...prev.present,
@@ -146,6 +157,7 @@ export function useBoard(boardId) {
   }, []);
 
   const updateNote = useCallback((noteId, updates) => {
+    if (!canEditRef.current) return;
     setHistory((prev) => {
       const nextNotes = (prev.present.notes || []).map((n) =>
         n.id === noteId ? { ...n, ...updates } : n
@@ -159,6 +171,7 @@ export function useBoard(boardId) {
   }, []);
 
   const deleteNote = useCallback((noteId) => {
+    if (!canEditRef.current) return;
     setHistory((prev) => {
       const nextNotes = (prev.present.notes || []).filter((n) => n.id !== noteId);
       const nextPresent = {
@@ -170,19 +183,20 @@ export function useBoard(boardId) {
   }, []);
 
   const undo = useCallback(() => {
+    if (!canEditRef.current) return;
     setHistory((prev) => historyUndo(prev));
   }, []);
 
   const redo = useCallback(() => {
+    if (!canEditRef.current) return;
     setHistory((prev) => historyRedo(prev));
   }, []);
 
   const updateBoardName = useCallback(async (newName) => {
-    if (!boardId || !newName.trim()) return;
+    if (!boardId || !newName.trim() || !canEditRef.current) return;
     try {
-      const res = await fetch(`/api/boards/${boardId}`, {
+      const res = await apiFetch(`/api/boards/${boardId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: newName.trim() })
       });
       if (res.ok) {
@@ -196,6 +210,8 @@ export function useBoard(boardId) {
 
   return {
     board,
+    role: board?.role || 'OWNER',
+    canEdit: board?.role !== 'VIEWER',
     loading,
     error,
     shapes: history.present.shapes || [],
