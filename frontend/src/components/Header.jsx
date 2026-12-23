@@ -123,14 +123,24 @@ export default function Header({
           </button>
         )}
         {onOpenAISummary && (
-          <button
-            type="button"
-            className="ai-summary-btn"
-            onClick={onOpenAISummary}
-            aria-label="AI Summary"
-          >
-            ✨ AI Summary
-          </button>
+          <div className="ai-summary-control">
+            <button
+              type="button"
+              className="ai-summary-btn"
+              onClick={onOpenAISummary}
+              aria-label="AI Summary"
+              aria-describedby="ai-privacy-notice"
+            >
+              ✨ AI Summary
+            </button>
+            <span
+              id="ai-privacy-notice"
+              className="ai-privacy-notice"
+              data-testid="ai-privacy-notice"
+            >
+              Board content is sent to Google and may be used to improve its products. Do not enter private info.
+            </span>
+          </div>
         )}
         {role === 'OWNER' && onOpenShare && (
           <button

@@ -1,8 +1,8 @@
-const OpenAI = require('openai');
+const { GoogleGenAI, Type } = require('@google/genai');
 const boardService = require('./boardService');
 
-const DEFAULT_MODEL = 'gpt-4o-mini';
-const OPENAI_TIMEOUT_MS = 20000;
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_TIMEOUT_MS = 20000;
 const MAX_SHAPES = 500;
 const MAX_NOTES = 50;
 const MAX_NOTE_TEXT_CHARS = 400;
@@ -11,16 +11,15 @@ const MAX_TASK_TITLE_CHARS = 200;
 const MAX_BOARD_NAME_CHARS = 120;
 const MAX_PROMPT_CONTENT_CHARS = 12000;
 
-const SUMMARY_JSON_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
+const SUMMARY_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
   required: ['summary', 'keyIdeas', 'completedTasks', 'pendingTasks', 'suggestedNextSteps'],
   properties: {
-    summary: { type: 'string' },
-    keyIdeas: { type: 'array', items: { type: 'string' } },
-    completedTasks: { type: 'array', items: { type: 'string' } },
-    pendingTasks: { type: 'array', items: { type: 'string' } },
-    suggestedNextSteps: { type: 'array', items: { type: 'string' } }
+    summary: { type: Type.STRING },
+    keyIdeas: { type: Type.ARRAY, items: { type: Type.STRING } },
+    completedTasks: { type: Type.ARRAY, items: { type: Type.STRING } },
+    pendingTasks: { type: Type.ARRAY, items: { type: Type.STRING } },
+    suggestedNextSteps: { type: Type.ARRAY, items: { type: Type.STRING } }
   }
 };
 
@@ -153,15 +152,16 @@ function parseAndPrepareBoardContent(board) {
 
 function extractOutputText(response) {
   if (!response || typeof response !== 'object') return '';
-  if (typeof response.output_text === 'string' && response.output_text.trim()) {
-    return response.output_text.trim();
+  if (typeof response.text === 'string' && response.text.trim()) {
+    return response.text.trim();
   }
-  if (Array.isArray(response.output)) {
-    for (const item of response.output) {
-      if (Array.isArray(item?.content)) {
-        for (const contentItem of item.content) {
-          if (typeof contentItem?.text === 'string' && contentItem.text.trim()) {
-            return contentItem.text.trim();
+  if (Array.isArray(response.candidates)) {
+    for (const candidate of response.candidates) {
+      const parts = candidate?.content?.parts;
+      if (Array.isArray(parts)) {
+        for (const part of parts) {
+          if (typeof part?.text === 'string' && part.text.trim()) {
+            return part.text.trim();
           }
         }
       }
@@ -205,15 +205,16 @@ function validateSummaryResponse(rawText) {
   };
 }
 
-function buildOpenAIClient() {
-  const apiKey = process.env.OPENAI_API_KEY ? process.env.OPENAI_API_KEY.trim() : '';
+function buildGeminiClient() {
+  const apiKey = process.env.GEMINI_API_KEY ? process.env.GEMINI_API_KEY.trim() : '';
   if (!apiKey) {
-    throw createServiceError('OpenAI API key is not configured on the server.', 503);
+    throw createServiceError('Gemini API key is not configured on the server.', 503);
   }
-  return new OpenAI({
+  return new GoogleGenAI({
     apiKey,
-    timeout: OPENAI_TIMEOUT_MS,
-    maxRetries: 1
+    httpOptions: {
+      timeout: GEMINI_TIMEOUT_MS
+    }
   });
 }
 
@@ -221,8 +222,8 @@ async function generateBoardSummary(boardId) {
   const board = await boardService.getBoardById(boardId);
   const { serialized } = parseAndPrepareBoardContent(board);
 
-  const client = buildOpenAIClient();
-  const model = (process.env.OPENAI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const client = buildGeminiClient();
+  const model = (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
 
   const instructions = [
     'You are an assistant summarizing a collaborative whiteboard workspace.',
@@ -241,37 +242,54 @@ async function generateBoardSummary(boardId) {
     '</BOARD_DATA>'
   ].join('\n');
 
+  const controller = new AbortController();
+  const timeoutTimer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
   let response;
   try {
-    response = await client.responses.create({
+    response = await client.models.generateContent({
       model,
-      instructions,
-      input,
-      text: {
-        format: {
-          type: 'json_schema',
-          name: 'board_summary',
-          strict: true,
-          schema: SUMMARY_JSON_SCHEMA
-        }
+      contents: input,
+      config: {
+        systemInstruction: instructions,
+        responseMimeType: 'application/json',
+        responseSchema: SUMMARY_RESPONSE_SCHEMA,
+        abortSignal: controller.signal
       }
     });
   } catch (err) {
+    const errMsg = typeof err?.message === 'string' ? err.message : '';
+    const errStatus = err?.status;
+
     if (
-      err?.name === 'APIConnectionTimeoutError' ||
       err?.name === 'AbortError' ||
       err?.code === 'ETIMEDOUT' ||
-      /timed? ?out/i.test(err?.message || '')
+      errStatus === 408 ||
+      errStatus === 504 ||
+      /timed? ?out|abort/i.test(errMsg)
     ) {
       throw createServiceError('AI summary request timed out. Please try again.', 504);
     }
-    if (err?.status === 401 || err?.status === 403) {
+    if (
+      errStatus === 401 ||
+      errStatus === 403 ||
+      /api[ _-]?key.*invalid|permission[ _-]?denied|unauthenticated/i.test(errMsg)
+    ) {
       throw createServiceError('AI provider authentication failed. Check server configuration.', 502);
     }
-    if (err?.status === 429) {
-      throw createServiceError('AI provider rate limit exceeded. Please try again later.', 429);
+    if (
+      errStatus === 429 ||
+      errStatus === 503 ||
+      /quota|rate[ _-]?limit|resource[ _-]?exhausted|too many requests|overloaded|unavailable/i.test(errMsg)
+    ) {
+      throw createServiceError(
+        'AI is busy. Please try again later.',
+        errStatus === 503 ? 503 : 429
+      );
     }
-    throw createServiceError('Failed to generate AI summary from provider.', 502);
+    throw createServiceError('AI is temporarily unavailable. Please try again later.', 502);
+  } finally {
+    clearTimeout(timeoutTimer);
   }
 
   const rawText = extractOutputText(response);

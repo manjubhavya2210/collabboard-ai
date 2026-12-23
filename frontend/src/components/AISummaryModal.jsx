@@ -121,6 +121,11 @@ export default function AISummaryModal({ boardId, isOpen, onClose }) {
           </p>
         )}
 
+        <p className="ai-modal-privacy-notice" data-testid="ai-modal-privacy-notice">
+          Privacy notice: Board content is sent to Google Gemini and may be used
+          to improve Google products. Do not enter private or sensitive information.
+        </p>
+
         {!loading && summaryData && (
           <div
             className="ai-summary-content"

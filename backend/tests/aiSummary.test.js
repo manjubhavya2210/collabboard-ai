@@ -1,21 +1,27 @@
 process.env.DATABASE_URL = 'file:./test_ai.db';
 process.env.JWT_SECRET = 'test-ai-jwt-secret';
 
-const mockCreateResponse = jest.fn();
+const mockGenerateContent = jest.fn();
+const mockGoogleGenAI = jest.fn().mockImplementation(() => ({
+  models: {
+    generateContent: mockGenerateContent
+  }
+}));
 
-jest.mock('openai', () => {
-  return jest.fn().mockImplementation(() => ({
-    responses: {
-      create: mockCreateResponse
-    }
-  }));
-});
+jest.mock('@google/genai', () => ({
+  GoogleGenAI: mockGoogleGenAI,
+  Type: {
+    OBJECT: 'OBJECT',
+    ARRAY: 'ARRAY',
+    STRING: 'STRING'
+  }
+}));
 
 const request = require('supertest');
 const { execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
-const OpenAI = require('openai');
+const { GoogleGenAI, Type } = require('@google/genai');
 
 beforeAll(() => {
   execSync('npx prisma db push --skip-generate', {
@@ -27,15 +33,16 @@ beforeAll(() => {
 
 const app = require('../src/app');
 const prisma = require('../src/prisma');
-const { aiRateLimiter, loginRateLimiter } = require('../src/middleware/rateLimit');
+const { aiRateLimiter, aiGlobalRateLimiter, loginRateLimiter } = require('../src/middleware/rateLimit');
 
 beforeEach(async () => {
-  mockCreateResponse.mockReset();
-  OpenAI.mockClear();
+  mockGenerateContent.mockReset();
+  GoogleGenAI.mockClear();
   aiRateLimiter.reset();
+  aiGlobalRateLimiter.reset();
   loginRateLimiter.reset();
-  process.env.OPENAI_API_KEY = 'sk-test-mock-key-never-real';
-  process.env.OPENAI_MODEL = 'gpt-4o-mini';
+  process.env.GEMINI_API_KEY = 'gemini-test-mock-key-never-real';
+  process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
   await prisma.task.deleteMany();
   await prisma.boardMember.deleteMany();
@@ -44,7 +51,8 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  delete process.env.OPENAI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_MODEL;
   await prisma.$disconnect();
   const dbPath = path.resolve(__dirname, '../prisma/test_ai.db');
   const dbLocal = path.resolve(__dirname, '../test_ai.db');
@@ -111,8 +119,8 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
       suggestedNextSteps: ['Complete load testing before launch']
     };
 
-    mockCreateResponse.mockResolvedValue({
-      output_text: JSON.stringify(expectedSummary)
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify(expectedSummary)
     });
 
     // OWNER succeeds
@@ -123,19 +131,20 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
     expect(ownerSummaryRes.status).toBe(200);
     expect(ownerSummaryRes.body).toEqual(expectedSummary);
 
-    // Verify OpenAI SDK called with Responses API and actual board content
-    expect(OpenAI).toHaveBeenCalledWith(
-      expect.objectContaining({ apiKey: 'sk-test-mock-key-never-real' })
+    // Verify Gemini SDK called with configured model, schema, and actual board content
+    expect(GoogleGenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ apiKey: 'gemini-test-mock-key-never-real' })
     );
-    expect(mockCreateResponse).toHaveBeenCalledTimes(1);
-    const callArg = mockCreateResponse.mock.calls[0][0];
-    expect(callArg.model).toBe('gpt-4o-mini');
-    expect(callArg.instructions).toMatch(/untrusted user-authored data/i);
-    expect(callArg.input).toContain('Q4 Launch Plan');
-    expect(callArg.input).toContain('Finalize marketing landing page');
-    expect(callArg.input).toContain('Set up production DB');
-    expect(callArg.input).toContain('Run load tests');
-    expect(callArg.text.format.type).toBe('json_schema');
+    expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+    const callArg = mockGenerateContent.mock.calls[0][0];
+    expect(callArg.model).toBe('gemini-3.5-flash-lite');
+    expect(callArg.config.systemInstruction).toMatch(/untrusted user-authored data/i);
+    expect(callArg.contents).toContain('Q4 Launch Plan');
+    expect(callArg.contents).toContain('Finalize marketing landing page');
+    expect(callArg.contents).toContain('Set up production DB');
+    expect(callArg.contents).toContain('Run load tests');
+    expect(callArg.config.responseMimeType).toBe('application/json');
+    expect(callArg.config.responseSchema.type).toBe(Type.OBJECT);
 
     // VIEWER is also allowed to generate summary
     const viewerSummaryRes = await request(app)
@@ -145,8 +154,8 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
     expect(viewerSummaryRes.body.summary).toBe(expectedSummary.summary);
   });
 
-  test('2. Returns 503 when OPENAI_API_KEY is missing', async () => {
-    delete process.env.OPENAI_API_KEY;
+  test('2. Returns 503 when GEMINI_API_KEY is missing', async () => {
+    delete process.env.GEMINI_API_KEY;
     const owner = await registerUser('Alice', 'alice@test.com');
     const boardRes = await request(app)
       .post('/api/boards')
@@ -162,7 +171,7 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
 
     expect(res.status).toBe(503);
     expect(res.body.error).toMatch(/not configured/i);
-    expect(mockCreateResponse).not.toHaveBeenCalled();
+    expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
   test('3. Rejects unauthenticated requests (401) and non-members (403)', async () => {
@@ -185,7 +194,7 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
       .post(`/api/boards/${boardId}/ai/summary`)
       .set('Authorization', `Bearer ${outsider.token}`);
     expect(nonMemberRes.status).toBe(403);
-    expect(mockCreateResponse).not.toHaveBeenCalled();
+    expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
   test('4. Handles invalid board IDs (400) and non-existent boards (404)', async () => {
@@ -250,10 +259,10 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
       .post(`/api/boards/${badShapesBoard.id}/ai/summary`)
       .set('Authorization', `Bearer ${owner.token}`);
     expect(badShapesRes.status).toBe(400);
-    expect(mockCreateResponse).not.toHaveBeenCalled();
+    expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
-  test('6. Handles OpenAI timeouts, API errors, malformed model JSON, and rate limits', async () => {
+  test('6. Handles Gemini timeouts, quota exhaustion, API errors, malformed JSON, and per-user rate limit', async () => {
     const owner = await registerUser('Owner', 'owner@test.com');
     const boardRes = await request(app)
       .post('/api/boards')
@@ -265,19 +274,30 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
     const boardId = boardRes.body.id;
 
     // Timeout -> 504
-    const timeoutErr = new Error('Request timed out');
-    timeoutErr.name = 'APIConnectionTimeoutError';
-    mockCreateResponse.mockRejectedValueOnce(timeoutErr);
+    const timeoutErr = new Error('The operation was aborted due to timeout');
+    timeoutErr.name = 'AbortError';
+    mockGenerateContent.mockRejectedValueOnce(timeoutErr);
 
     const timeoutRes = await request(app)
       .post(`/api/boards/${boardId}/ai/summary`)
       .set('Authorization', `Bearer ${owner.token}`);
     expect(timeoutRes.status).toBe(504);
 
-    // OpenAI generic provider error -> 502
+    // Gemini quota exhaustion (429 RESOURCE_EXHAUSTED) -> friendly busy message
+    const quotaErr = new Error('RESOURCE_EXHAUSTED: Quota exceeded for quota metric');
+    quotaErr.status = 429;
+    mockGenerateContent.mockRejectedValueOnce(quotaErr);
+
+    const quotaRes = await request(app)
+      .post(`/api/boards/${boardId}/ai/summary`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(quotaRes.status).toBe(429);
+    expect(quotaRes.body.error).toBe('AI is busy. Please try again later.');
+
+    // Gemini generic provider error -> 502
     const providerErr = new Error('Upstream failure');
     providerErr.status = 500;
-    mockCreateResponse.mockRejectedValueOnce(providerErr);
+    mockGenerateContent.mockRejectedValueOnce(providerErr);
 
     const providerRes = await request(app)
       .post(`/api/boards/${boardId}/ai/summary`)
@@ -285,15 +305,15 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
     expect(providerRes.status).toBe(502);
 
     // Malformed JSON returned by model -> 502
-    mockCreateResponse.mockResolvedValueOnce({ output_text: 'not-json' });
+    mockGenerateContent.mockResolvedValueOnce({ text: 'not-json' });
     const badJsonRes = await request(app)
       .post(`/api/boards/${boardId}/ai/summary`)
       .set('Authorization', `Bearer ${owner.token}`);
     expect(badJsonRes.status).toBe(502);
 
-    // Rate limit enforcement -> 429 after 10 total requests by this user
-    mockCreateResponse.mockResolvedValue({
-      output_text: JSON.stringify({
+    // Per-user rate limit enforcement -> 429 after 10 total requests by this user
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({
         summary: 'Ok',
         keyIdeas: [],
         completedTasks: [],
@@ -302,7 +322,7 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
       })
     });
 
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 6; i++) {
       const okRes = await request(app)
         .post(`/api/boards/${boardId}/ai/summary`)
         .set('Authorization', `Bearer ${owner.token}`);
@@ -313,6 +333,56 @@ describe('V3.1 AI Board Summarization Endpoint (POST /api/boards/:boardId/ai/sum
       .post(`/api/boards/${boardId}/ai/summary`)
       .set('Authorization', `Bearer ${owner.token}`);
     expect(rateLimitedRes.status).toBe(429);
-    expect(rateLimitedRes.body.error).toMatch(/too many ai summary requests/i);
+    expect(rateLimitedRes.body.error).toBe('AI is busy. Please try again later.');
+  });
+
+  test('7. Enforces application-wide AI rate limit across multiple users', async () => {
+    const alice = await registerUser('Alice', 'alice@test.com');
+    const bob = await registerUser('Bob', 'bob@test.com');
+
+    const boardRes = await request(app)
+      .post('/api/boards')
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({
+        name: 'Shared AI Board',
+        data: JSON.stringify({ shapes: [], notes: [{ id: 'n1', text: 'Shared Idea' }] })
+      });
+    const boardId = boardRes.body.id;
+
+    await request(app)
+      .post(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${alice.token}`)
+      .send({ email: 'bob@test.com', role: 'EDITOR' });
+
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({
+        summary: 'Ok',
+        keyIdeas: [],
+        completedTasks: [],
+        pendingTasks: [],
+        suggestedNextSteps: []
+      })
+    });
+
+    // Alice uses 10 requests (per-user max), Bob uses 5 requests -> hits app-wide cap (15)
+    for (let i = 0; i < 10; i++) {
+      const res = await request(app)
+        .post(`/api/boards/${boardId}/ai/summary`)
+        .set('Authorization', `Bearer ${alice.token}`);
+      expect(res.status).toBe(200);
+    }
+
+    for (let i = 0; i < 5; i++) {
+      const res = await request(app)
+        .post(`/api/boards/${boardId}/ai/summary`)
+        .set('Authorization', `Bearer ${bob.token}`);
+      expect(res.status).toBe(200);
+    }
+
+    const globalLimitedRes = await request(app)
+      .post(`/api/boards/${boardId}/ai/summary`)
+      .set('Authorization', `Bearer ${bob.token}`);
+    expect(globalLimitedRes.status).toBe(429);
+    expect(globalLimitedRes.body.error).toBe('AI is busy. Please try again later.');
   });
 });

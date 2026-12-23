@@ -281,7 +281,8 @@ body {
 .header-right {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
 }
 
 .save-status {
@@ -1445,6 +1446,29 @@ body {
 /* ==========================================================================
    AI BOARD SUMMARY BUTTON & MODAL
    ========================================================================== */
+.ai-summary-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ai-privacy-notice {
+  font-size: 0.72rem;
+  line-height: 1.25;
+  color: var(--text-muted);
+  max-width: 230px;
+}
+
+.ai-modal-privacy-notice {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+
 .ai-summary-btn {
   background: #f5f3ff;
   color: #5b21b6;

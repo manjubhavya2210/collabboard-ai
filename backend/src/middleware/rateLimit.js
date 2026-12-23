@@ -39,16 +39,25 @@ const loginRateLimiter = createRateLimiter({
   message: 'Too many login attempts. Please try again later.'
 });
 
+// In-memory AI rate limiters (apply to a single backend server instance only)
 const aiRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 10,
-  message: 'Too many AI summary requests. Please try again later.',
+  message: 'AI is busy. Please try again later.',
   keyGenerator: (req) =>
     req.user?.id ? `user:${req.user.id}` : req.ip || req.socket?.remoteAddress || 'unknown'
+});
+
+const aiGlobalRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 15,
+  message: 'AI is busy. Please try again later.',
+  keyGenerator: () => 'global'
 });
 
 module.exports = {
   createRateLimiter,
   loginRateLimiter,
-  aiRateLimiter
+  aiRateLimiter,
+  aiGlobalRateLimiter
 };

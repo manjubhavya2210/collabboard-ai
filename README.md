@@ -4,7 +4,7 @@
 
 CollabBoard AI is a full-stack web application that gives teams a shared space to organize ideas and work together. Users can create whiteboards, draw diagrams, add sticky notes, manage tasks, and see changes made by other collaborators in real time.
 
-Version 2 introduced user authentication, board sharing, role-based permissions, and real-time collaboration. **Version 3.1** adds AI-powered board summarization using the official OpenAI Node.js SDK and Responses API.
+Version 2 introduced user authentication, board sharing, role-based permissions, and real-time collaboration. **Version 3.1** adds AI-powered board summarization using the official Google Gen AI SDK (`@google/genai`) and Gemini Free Tier models.
 
 ## Features
 
@@ -75,7 +75,7 @@ Permissions are checked on the backend as well as in the frontend, so restricted
 | ORM | Prisma 5.22.0 |
 | Real-Time Communication | Socket.io 4.8.4 |
 | Authentication | JWT, bcrypt |
-| AI Integration | OpenAI Node.js SDK (Responses API) |
+| AI Integration | Google Gen AI SDK (`@google/genai`) |
 | Drawing | HTML5 Canvas API |
 | Backend Testing | Jest, Supertest |
 | Frontend Testing | Vitest, React Testing Library, jsdom |
@@ -202,11 +202,11 @@ PORT=5000
 DATABASE_URL="file:./dev.db"
 JWT_SECRET="your-strong-secret"
 CORS_ORIGIN="http://localhost:3000"
-OPENAI_API_KEY="your-openai-api-key"
-OPENAI_MODEL="gpt-4o-mini"
+GEMINI_API_KEY="your-gemini-api-key"
+GEMINI_MODEL="gemini-3.5-flash-lite"
 ```
 
-Replace the JWT secret and `OPENAI_API_KEY` with your private values (`OPENAI_MODEL` defaults to `gpt-4o-mini` if omitted). Do not commit your `.env` file or expose `OPENAI_API_KEY` to the frontend.
+Replace the JWT secret and `GEMINI_API_KEY` with your private values from Google AI Studio (`GEMINI_MODEL` defaults to `gemini-3.5-flash-lite` if omitted, and can also be switched to another free-tier Flash model such as `gemini-3.8-flash`). Do not commit your `.env` file or expose `GEMINI_API_KEY` to the frontend.
 
 Initialize the database:
 
@@ -287,11 +287,12 @@ Other protections include authenticated socket connections, board membership ver
 
 ### AI Security and Guardrails
 
-- **Server-only API key:** `OPENAI_API_KEY` is read exclusively in the backend and is never returned to the frontend or logged.
+- **Server-only API key:** `GEMINI_API_KEY` is read exclusively in the backend and is never returned to the frontend or logged.
+- **Free-tier privacy notice:** The UI displays a clear privacy notice near the AI Summary button (and inside the modal) explaining that board content is sent to Google and may be used to improve Google products, advising users not to enter private or sensitive information.
 - **Membership & RBAC:** Only authenticated board members (`OWNER`, `EDITOR`, or `VIEWER`) can summarize a board; non-members receive `403 Forbidden`.
 - **Prompt injection protection:** User-authored board names, sticky notes, shapes, and task titles are wrapped inside explicit `<BOARD_DATA>` delimiters and treated strictly as untrusted data rather than model instructions.
-- **Payload bounds & rate limiting:** Board payloads sent to OpenAI are bounded (capped shapes, sticky notes, tasks, and total serialized characters) and protected by a per-user AI rate limiter (10 requests per 15-minute window, returning HTTP `429` when exceeded).
-- **Resilient error handling:** Missing `OPENAI_API_KEY` returns `503`, timeouts return `504`, invalid/empty board content returns `400`, and upstream OpenAI errors return `502`.
+- **Payload bounds & rate limiting:** Board payloads sent to Gemini are bounded (capped shapes, sticky notes, tasks, and total serialized characters) and protected by both a per-user AI rate limiter (10 requests per 15-minute window) and an application-wide AI rate limiter (15 requests per 1-minute window). Both rate limiters use **in-memory storage**, meaning their counters reset on server restart and apply **only to a single server instance**.
+- **Resilient error handling:** Missing `GEMINI_API_KEY` returns `503`, timeouts return `504`, invalid/empty board content returns `400`, and quota exhaustion / upstream overload returns user-friendly messages such as `"AI is busy. Please try again later."`.
 
 ---
 
@@ -306,7 +307,7 @@ cd backend
 npm test
 ```
 
-These tests cover authentication, API operations, board sharing, permissions, socket communication, operation handling, persistence behavior, and AI board summarization (`tests/aiSummary.test.js`, with the OpenAI SDK mocked so no paid API calls are made).
+These tests cover authentication, API operations, board sharing, permissions, socket communication, operation handling, persistence behavior, and AI board summarization (`tests/aiSummary.test.js`, with `@google/genai` mocked so no external or paid API calls are made).
 
 ### Frontend Tests
 
@@ -331,7 +332,7 @@ This generates the optimized production files in the `frontend/dist` directory.
 | Verification | Result |
 |---|---|
 | Backend test suites | 4 passed |
-| Backend tests | 33 passed |
+| Backend tests | 34 passed |
 | Frontend test files | 16 passed |
 | Frontend tests | 49 passed |
 | Production build | Successful |

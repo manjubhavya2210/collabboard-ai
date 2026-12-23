@@ -85,9 +85,15 @@ describe('AISummaryModal & Whiteboard AI Summary Integration', () => {
     });
 
     const aiBtn = screen.getByRole('button', { name: /ai summary/i });
+    expect(screen.getByTestId('ai-privacy-notice')).toHaveTextContent(
+      /sent to google.*improve its products.*private info/i
+    );
     fireEvent.click(aiBtn);
 
     expect(screen.getByTestId('ai-summary-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('ai-modal-privacy-notice')).toHaveTextContent(
+      /sent to google gemini.*improve google products/i
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /close ai summary/i }));
     expect(screen.queryByTestId('ai-summary-modal')).not.toBeInTheDocument();
@@ -163,25 +169,39 @@ describe('AISummaryModal & Whiteboard AI Summary Integration', () => {
     );
   });
 
-  it('displays clear error message when API returns an error', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({
+  it('displays clear error message when AI quota is busy or API returns an error', async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        json: async () => ({
+          error: 'AI is busy. Please try again later.'
+        })
+      })
+      .mockResolvedValueOnce({
         ok: false,
         status: 400,
         json: async () => ({
           error: 'Board has no content to summarize. Add shapes, sticky notes, or tasks first.'
         })
-      }))
-    );
+      });
+
+    vi.stubGlobal('fetch', mockFetch);
 
     render(<AISummaryModal boardId={12} isOpen={true} onClose={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: /generate summary/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/no content to summarize/i);
+      expect(screen.getByRole('alert')).toHaveTextContent(/ai is busy\. please try again later/i);
     });
     expect(screen.queryByTestId('ai-summary-content')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /generate summary/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/no content to summarize/i);
+    });
   });
 });

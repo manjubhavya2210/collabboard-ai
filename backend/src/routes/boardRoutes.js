@@ -4,7 +4,7 @@ const boardController = require('../controllers/boardController');
 const aiController = require('../controllers/aiController');
 const taskRoutes = require('./taskRoutes');
 const { authenticate, authorizeBoard } = require('../middleware/auth');
-const { aiRateLimiter } = require('../middleware/rateLimit');
+const { aiRateLimiter, aiGlobalRateLimiter } = require('../middleware/rateLimit');
 const {
   validateIntegerParam,
   validateBoardCreate,
@@ -31,6 +31,7 @@ router.post(
   '/:boardId/ai/summary',
   validateIntegerParam('boardId'),
   authorizeBoard(['OWNER', 'EDITOR', 'VIEWER']),
+  aiGlobalRateLimiter,
   aiRateLimiter,
   aiController.summarizeBoard
 );
