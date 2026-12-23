@@ -10,9 +10,9 @@ const PRESET_COLORS = [
   '#8b5cf6'  // Purple
 ];
 
-export default function ColorPicker({ color = '#000000', onChange }) {
+export default function ColorPicker({ color = '#000000', onChange, disabled = false }) {
   return (
-    <div className="color-picker-container" data-testid="color-picker">
+    <div className={`color-picker-container ${disabled ? 'disabled' : ''}`} data-testid="color-picker">
       <div className="color-swatches">
         {PRESET_COLORS.map((preset) => (
           <button
@@ -20,7 +20,8 @@ export default function ColorPicker({ color = '#000000', onChange }) {
             type="button"
             className={`color-swatch ${color === preset ? 'selected' : ''}`}
             style={{ backgroundColor: preset }}
-            onClick={() => onChange(preset)}
+            onClick={() => !disabled && onChange(preset)}
+            disabled={disabled}
             aria-label={`Select color ${preset}`}
           />
         ))}
@@ -31,6 +32,7 @@ export default function ColorPicker({ color = '#000000', onChange }) {
           className="color-native-input"
           value={color}
           onChange={(e) => onChange(e.target.value)}
+          disabled={disabled}
           aria-label="Custom color picker"
         />
       </label>

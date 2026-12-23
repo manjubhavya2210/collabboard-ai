@@ -1,5 +1,8 @@
 const VALID_STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'];
 const VALID_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
+const VALID_ROLES = ['OWNER', 'EDITOR', 'VIEWER'];
+const VALID_SHARE_ROLES = ['EDITOR', 'VIEWER'];
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validateIntegerParam(paramName) {
   return (req, res, next) => {
@@ -15,11 +18,71 @@ function validateIntegerParam(paramName) {
   };
 }
 
+function validateRegister(req, res, next) {
+  const { name, email, password } = req.body;
+
+  if (!name || typeof name !== 'string' || name.trim() === '' || name.trim().length > 100) {
+    return res.status(400).json({ error: "Field 'name' is required and must be between 1 and 100 characters." });
+  }
+
+  if (!email || typeof email !== 'string' || email.trim().length > 254 || !EMAIL_REGEX.test(email.trim())) {
+    return res.status(400).json({ error: "Field 'email' is required and must be a valid email address." });
+  }
+
+  if (!password || typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    return res.status(400).json({ error: "Field 'password' is required and must be between 6 and 128 characters." });
+  }
+
+  next();
+}
+
+function validateLogin(req, res, next) {
+  const { email, password } = req.body;
+
+  if (!email || typeof email !== 'string' || email.trim().length > 254 || !EMAIL_REGEX.test(email.trim())) {
+    return res.status(400).json({ error: "Field 'email' is required and must be a valid email address." });
+  }
+
+  if (!password || typeof password !== 'string' || password === '' || password.length > 128) {
+    return res.status(400).json({ error: "Field 'password' is required." });
+  }
+
+  next();
+}
+
+function validateMemberAdd(req, res, next) {
+  const { email, role } = req.body;
+
+  if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
+    return res.status(400).json({ error: "Field 'email' is required and must be a valid email address." });
+  }
+
+  if (role !== undefined && !VALID_SHARE_ROLES.includes(role)) {
+    return res.status(400).json({
+      error: `Invalid role '${role}'. Must be one of: ${VALID_SHARE_ROLES.join(', ')}.`
+    });
+  }
+
+  next();
+}
+
+function validateMemberUpdate(req, res, next) {
+  const { role } = req.body;
+
+  if (!role || !VALID_SHARE_ROLES.includes(role)) {
+    return res.status(400).json({
+      error: `Field 'role' is required and must be one of: ${VALID_SHARE_ROLES.join(', ')}.`
+    });
+  }
+
+  next();
+}
+
 function validateBoardCreate(req, res, next) {
   const { name, data } = req.body;
 
-  if (!name || typeof name !== 'string' || name.trim() === '') {
-    return res.status(400).json({ error: "Field 'name' is required and must be a non-empty string." });
+  if (!name || typeof name !== 'string' || name.trim() === '' || name.trim().length > 120) {
+    return res.status(400).json({ error: "Field 'name' is required and must be between 1 and 120 characters." });
   }
 
   if (data !== undefined) {
@@ -45,8 +108,8 @@ function validateBoardUpdate(req, res, next) {
   }
 
   if (name !== undefined) {
-    if (typeof name !== 'string' || name.trim() === '') {
-      return res.status(400).json({ error: "Field 'name' must be a non-empty string." });
+    if (typeof name !== 'string' || name.trim() === '' || name.trim().length > 120) {
+      return res.status(400).json({ error: "Field 'name' must be between 1 and 120 characters." });
     }
   }
 
@@ -68,8 +131,8 @@ function validateBoardUpdate(req, res, next) {
 function validateTaskCreate(req, res, next) {
   const { title, status, priority } = req.body;
 
-  if (!title || typeof title !== 'string' || title.trim() === '') {
-    return res.status(400).json({ error: "Field 'title' is required and must be a non-empty string." });
+  if (!title || typeof title !== 'string' || title.trim() === '' || title.trim().length > 250) {
+    return res.status(400).json({ error: "Field 'title' is required and must be between 1 and 250 characters." });
   }
 
   if (status !== undefined && !VALID_STATUSES.includes(status)) {
@@ -96,8 +159,8 @@ function validateTaskUpdate(req, res, next) {
     });
   }
 
-  if (title !== undefined && (typeof title !== 'string' || title.trim() === '')) {
-    return res.status(400).json({ error: "Field 'title' must be a non-empty string." });
+  if (title !== undefined && (typeof title !== 'string' || title.trim() === '' || title.trim().length > 250)) {
+    return res.status(400).json({ error: "Field 'title' must be between 1 and 250 characters." });
   }
 
   if (status !== undefined && !VALID_STATUSES.includes(status)) {
@@ -116,7 +179,14 @@ function validateTaskUpdate(req, res, next) {
 }
 
 module.exports = {
+  VALID_STATUSES,
+  VALID_PRIORITIES,
+  VALID_ROLES,
   validateIntegerParam,
+  validateRegister,
+  validateLogin,
+  validateMemberAdd,
+  validateMemberUpdate,
   validateBoardCreate,
   validateBoardUpdate,
   validateTaskCreate,

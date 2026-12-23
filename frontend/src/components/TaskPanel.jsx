@@ -11,7 +11,8 @@ export default function TaskPanel({
   onUpdateTask,
   onDeleteTask,
   isOpen = true,
-  onClose
+  onClose,
+  readOnly = false
 }) {
   const [newTitle, setNewTitle] = useState('');
   const [newPriority, setNewPriority] = useState('MEDIUM');
@@ -20,7 +21,7 @@ export default function TaskPanel({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
+    if (readOnly || !newTitle.trim()) return;
     onAddTask({
       title: newTitle.trim(),
       priority: newPriority,
@@ -68,31 +69,33 @@ export default function TaskPanel({
         </div>
       </div>
 
-      {/* Add Task Form */}
-      <form onSubmit={handleSubmit} className="task-add-form">
-        <input
-          type="text"
-          className="task-add-input"
-          placeholder="New task title..."
-          value={newTitle}
-          onChange={(e) => setNewTitle(e.target.value)}
-        />
-        <div className="task-add-controls">
-          <select
-            className="task-priority-select"
-            value={newPriority}
-            onChange={(e) => setNewPriority(e.target.value)}
-            aria-label="New task priority"
-          >
-            <option value="LOW">Low</option>
-            <option value="MEDIUM">Medium</option>
-            <option value="HIGH">High</option>
-          </select>
-          <button type="submit" className="task-add-btn">
-            Add
-          </button>
-        </div>
-      </form>
+      {/* Add Task Form (hidden for read-only VIEWERs) */}
+      {!readOnly && (
+        <form onSubmit={handleSubmit} className="task-add-form">
+          <input
+            type="text"
+            className="task-add-input"
+            placeholder="New task title..."
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+          />
+          <div className="task-add-controls">
+            <select
+              className="task-priority-select"
+              value={newPriority}
+              onChange={(e) => setNewPriority(e.target.value)}
+              aria-label="New task priority"
+            >
+              <option value="LOW">Low</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="HIGH">High</option>
+            </select>
+            <button type="submit" className="task-add-btn">
+              Add
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Task List */}
       <div className="task-list-container">
@@ -108,6 +111,7 @@ export default function TaskPanel({
               task={task}
               onUpdate={onUpdateTask}
               onDelete={onDeleteTask}
+              readOnly={readOnly}
             />
           ))
         )}

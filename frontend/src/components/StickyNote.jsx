@@ -8,11 +8,12 @@ const NOTE_COLORS = [
   { name: 'Orange', bg: '#fed7aa' }
 ];
 
-export default function StickyNote({ note, onUpdate, onDelete }) {
+export default function StickyNote({ note, onUpdate, onDelete, readOnly = false }) {
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ mouseX: 0, mouseY: 0, noteX: 0, noteY: 0 });
 
   const handlePointerDown = (e) => {
+    if (readOnly) return;
     // Only drag from note header
     if (e.target.closest('.sticky-note-header')) {
       e.preventDefault();
@@ -45,7 +46,7 @@ export default function StickyNote({ note, onUpdate, onDelete }) {
 
   return (
     <div
-      className={`sticky-note ${isDragging ? 'dragging' : ''}`}
+      className={`sticky-note ${isDragging ? 'dragging' : ''} ${readOnly ? 'sticky-note-readonly' : ''}`}
       style={{
         left: `${note.x}px`,
         top: `${note.y}px`,
@@ -60,7 +61,7 @@ export default function StickyNote({ note, onUpdate, onDelete }) {
         onPointerDown={handlePointerDown}
       >
         <div className="sticky-color-swatches">
-          {NOTE_COLORS.map((c) => (
+          {!readOnly && NOTE_COLORS.map((c) => (
             <button
               key={c.bg}
               className={`note-color-dot ${note.color === c.bg ? 'active' : ''}`}
@@ -71,21 +72,24 @@ export default function StickyNote({ note, onUpdate, onDelete }) {
             />
           ))}
         </div>
-        <button
-          className="sticky-note-delete"
-          onClick={() => onDelete(note.id)}
-          title="Delete note"
-          aria-label="Delete sticky note"
-        >
-          ✕
-        </button>
+        {!readOnly && (
+          <button
+            className="sticky-note-delete"
+            onClick={() => onDelete(note.id)}
+            title="Delete note"
+            aria-label="Delete sticky note"
+          >
+            ✕
+          </button>
+        )}
       </div>
 
       <textarea
         className="sticky-note-text"
-        placeholder="Type note..."
+        placeholder={readOnly ? '' : 'Type note...'}
         value={note.text || ''}
-        onChange={(e) => onUpdate(note.id, { text: e.target.value })}
+        onChange={(e) => !readOnly && onUpdate(note.id, { text: e.target.value })}
+        readOnly={readOnly}
         aria-label="Sticky note content"
       />
     </div>

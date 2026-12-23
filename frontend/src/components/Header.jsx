@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 
 export default function Header({
   boardName = 'Whiteboard',
+  role = 'OWNER',
+  readOnly = false,
   onRenameBoard,
   onBackToBoards,
+  onOpenShare,
   saveStatus = 'saved',
-  onSaveNow
+  onSaveNow,
+  onlineUsers = [],
+  socketConnected = false
 }) {
+  const { user, logout } = useAuth();
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(boardName);
 
@@ -20,6 +27,9 @@ export default function Header({
   };
 
   const renderStatus = () => {
+    if (readOnly) {
+      return <span className="save-status readonly">👁️ View Only</span>;
+    }
     switch (saveStatus) {
       case 'saving':
         return <span className="save-status saving">⏳ Saving...</span>;
@@ -49,7 +59,7 @@ export default function Header({
           ← All Boards
         </button>
         <div className="board-title-wrapper">
-          {isEditingTitle ? (
+          {isEditingTitle && !readOnly ? (
             <input
               type="text"
               className="board-title-edit-input"
@@ -69,26 +79,66 @@ export default function Header({
             <h1
               className="board-title-heading"
               onClick={() => {
+                if (readOnly) return;
                 setTitleValue(boardName);
                 setIsEditingTitle(true);
               }}
-              title="Click to rename board"
+              title={readOnly ? boardName : 'Click to rename board'}
             >
-              {boardName} ✏️
+              {boardName} {!readOnly && '✏️'}
             </h1>
           )}
         </div>
+        <span className={`role-pill role-${String(role).toLowerCase()}`}>{role}</span>
+        <span
+          className={`connection-pill ${socketConnected ? 'online' : 'offline'}`}
+          title={socketConnected ? 'Real-time sync connected' : 'Real-time sync offline'}
+        >
+          {socketConnected ? '● Live' : '○ Offline'}
+        </span>
       </div>
 
       <div className="header-right">
+        {onlineUsers.length > 0 && (
+          <div className="presence-bar" data-testid="presence-bar" title="Online board members">
+            {onlineUsers.map((u) => (
+              <span key={u.id} className="presence-chip" title={`${u.name} (${u.role})`}>
+                <span className="presence-avatar">
+                  {u.name ? u.name.charAt(0).toUpperCase() : '?'}
+                </span>
+                <span className="presence-name">{u.name}</span>
+              </span>
+            ))}
+          </div>
+        )}
         {renderStatus()}
-        <button
-          className="save-now-btn"
-          onClick={onSaveNow}
-          title="Save changes immediately"
-          disabled={saveStatus === 'saving' || saveStatus === 'saved'}
-        >
-          Save Now
+        {!readOnly && (
+          <button
+            className="save-now-btn"
+            onClick={onSaveNow}
+            title="Save changes immediately"
+            disabled={saveStatus === 'saving' || saveStatus === 'saved'}
+          >
+            Save Now
+          </button>
+        )}
+        {role === 'OWNER' && onOpenShare && (
+          <button
+            type="button"
+            className="share-btn"
+            onClick={onOpenShare}
+            aria-label="Share board"
+          >
+            👥 Share
+          </button>
+        )}
+        {user && (
+          <span className="user-badge" title={user.email}>
+            👤 {user.name}
+          </span>
+        )}
+        <button className="logout-btn" onClick={logout}>
+          Log Out
         </button>
       </div>
     </header>

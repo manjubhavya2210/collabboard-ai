@@ -19,15 +19,17 @@ export default function Toolbar({
   onExportPNG,
   onToggleTasks,
   tasksCount = 0,
-  isTasksOpen = true
+  isTasksOpen = true,
+  readOnly = false
 }) {
   return (
-    <div className="toolbar" data-testid="toolbar">
+    <div className={`toolbar ${readOnly ? 'toolbar-readonly' : ''}`} data-testid="toolbar">
       {/* Tool Selection */}
       <div className="toolbar-group">
         <button
           className={`toolbar-btn ${activeTool === 'pen' ? 'active' : ''}`}
           onClick={() => onSelectTool('pen')}
+          disabled={readOnly}
           title="Pen (Freehand)"
           aria-label="Pen tool"
         >
@@ -36,6 +38,7 @@ export default function Toolbar({
         <button
           className={`toolbar-btn ${activeTool === 'line' ? 'active' : ''}`}
           onClick={() => onSelectTool('line')}
+          disabled={readOnly}
           title="Line"
           aria-label="Line tool"
         >
@@ -44,6 +47,7 @@ export default function Toolbar({
         <button
           className={`toolbar-btn ${activeTool === 'rectangle' ? 'active' : ''}`}
           onClick={() => onSelectTool('rectangle')}
+          disabled={readOnly}
           title="Rectangle"
           aria-label="Rectangle tool"
         >
@@ -52,6 +56,7 @@ export default function Toolbar({
         <button
           className={`toolbar-btn ${activeTool === 'ellipse' ? 'active' : ''}`}
           onClick={() => onSelectTool('ellipse')}
+          disabled={readOnly}
           title="Ellipse"
           aria-label="Ellipse tool"
         >
@@ -60,6 +65,7 @@ export default function Toolbar({
         <button
           className={`toolbar-btn ${activeTool === 'eraser' ? 'active' : ''}`}
           onClick={() => onSelectTool('eraser')}
+          disabled={readOnly}
           title="Eraser"
           aria-label="Eraser tool"
         >
@@ -78,6 +84,7 @@ export default function Toolbar({
               key={width}
               className={`stroke-btn ${strokeWidth === width ? 'active' : ''}`}
               onClick={() => onChangeStrokeWidth(width)}
+              disabled={readOnly}
               title={`${width}px`}
               aria-label={`Stroke width ${width}px`}
             >
@@ -94,7 +101,7 @@ export default function Toolbar({
 
       {/* Color Picker */}
       <div className="toolbar-group">
-        <ColorPicker color={color} onChange={onChangeColor} />
+        <ColorPicker color={color} onChange={onChangeColor} disabled={readOnly} />
       </div>
 
       <div className="toolbar-divider" />
@@ -104,7 +111,7 @@ export default function Toolbar({
         <button
           className="toolbar-btn"
           onClick={onUndo}
-          disabled={!canUndo}
+          disabled={readOnly || !canUndo}
           title="Undo (Ctrl+Z)"
           aria-label="Undo"
         >
@@ -113,7 +120,7 @@ export default function Toolbar({
         <button
           className="toolbar-btn"
           onClick={onRedo}
-          disabled={!canRedo}
+          disabled={readOnly || !canRedo}
           title="Redo (Ctrl+Y)"
           aria-label="Redo"
         >
@@ -122,6 +129,7 @@ export default function Toolbar({
         <button
           className="toolbar-btn toolbar-btn-add-note"
           onClick={onAddNote}
+          disabled={readOnly}
           title="Add Sticky Note"
           aria-label="Add Sticky Note"
         >
@@ -130,6 +138,7 @@ export default function Toolbar({
         <button
           className="toolbar-btn toolbar-btn-clear"
           onClick={onClear}
+          disabled={readOnly}
           title="Clear Canvas"
           aria-label="Clear Canvas"
         >

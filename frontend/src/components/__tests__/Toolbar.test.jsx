@@ -56,4 +56,21 @@ describe('Toolbar Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /clear canvas/i }));
     expect(handleClear).toHaveBeenCalledTimes(1);
   });
+
+  it('disables editing tools when readOnly is true while keeping export and tasks enabled', () => {
+    render(<Toolbar readOnly={true} canUndo={true} canRedo={true} />);
+
+    expect(screen.getByRole('button', { name: /pen tool/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /line tool/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /rectangle tool/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /ellipse tool/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /eraser tool/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^undo$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^redo$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /add sticky note/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /clear canvas/i })).toBeDisabled();
+
+    expect(screen.getByRole('button', { name: /export as png/i })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /toggle tasks/i })).not.toBeDisabled();
+  });
 });

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import StatusBadge from './StatusBadge';
 
-export default function TaskItem({ task, onUpdate, onDelete }) {
+export default function TaskItem({ task, onUpdate, onDelete, readOnly = false }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState(task.title);
 
@@ -30,18 +30,20 @@ export default function TaskItem({ task, onUpdate, onDelete }) {
           <StatusBadge type="priority" value={task.priority} />
           <StatusBadge type="status" value={task.status} />
         </div>
-        <button
-          className="task-delete-btn"
-          onClick={() => onDelete(task.id)}
-          title="Delete task"
-          aria-label="Delete task"
-        >
-          ✕
-        </button>
+        {!readOnly && (
+          <button
+            className="task-delete-btn"
+            onClick={() => onDelete(task.id)}
+            title="Delete task"
+            aria-label="Delete task"
+          >
+            ✕
+          </button>
+        )}
       </div>
 
       <div className="task-body">
-        {isEditing ? (
+        {isEditing && !readOnly ? (
           <input
             type="text"
             className="task-title-input"
@@ -54,8 +56,8 @@ export default function TaskItem({ task, onUpdate, onDelete }) {
         ) : (
           <p
             className="task-title"
-            onClick={() => setIsEditing(true)}
-            title="Click to edit title"
+            onClick={() => !readOnly && setIsEditing(true)}
+            title={readOnly ? task.title : 'Click to edit title'}
           >
             {task.title}
           </p>
@@ -69,6 +71,7 @@ export default function TaskItem({ task, onUpdate, onDelete }) {
             className="task-select"
             value={task.status}
             onChange={(e) => onUpdate(task.id, { status: e.target.value })}
+            disabled={readOnly}
             aria-label="Change status"
           >
             <option value="TODO">To Do</option>
@@ -83,6 +86,7 @@ export default function TaskItem({ task, onUpdate, onDelete }) {
             className="task-select"
             value={task.priority}
             onChange={(e) => onUpdate(task.id, { priority: e.target.value })}
+            disabled={readOnly}
             aria-label="Change priority"
           >
             <option value="LOW">Low</option>
