@@ -529,4 +529,116 @@ describe('Socket.io Real-Time Collaboration Suite', () => {
 
     aliceClient.disconnect();
   });
+
+  test('5. Real-time role updates (EDITOR <-> VIEWER), multiple sessions, reconnect sync, and stale-client enforcement', async () => {
+    const owner = await registerUser('Alice Owner', 'alice@test.com');
+    const collab = await registerUser('Bob Collab', 'bob@test.com');
+
+    const boardRes = await request(app)
+      .post('/api/boards')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Live Roles Board' });
+    const boardId = boardRes.body.id;
+
+    await request(app)
+      .post(`/api/boards/${boardId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: 'bob@test.com', role: 'EDITOR' });
+
+    const ownerClient = await connectSocket(owner.token);
+    const bobTab1 = await connectSocket(collab.token);
+    const bobTab2 = await connectSocket(collab.token);
+
+    await emitAsync(ownerClient, 'board:join', { boardId });
+    const joinTab1 = await emitAsync(bobTab1, 'board:join', { boardId });
+    const joinTab2 = await emitAsync(bobTab2, 'board:join', { boardId });
+    expect(joinTab1.role).toBe('EDITOR');
+    expect(joinTab2.role).toBe('EDITOR');
+
+    // Demote EDITOR -> VIEWER: both active sessions receive board:role_updated, OWNER stays OWNER
+    let ownerReceivedRoleDemote = false;
+    ownerClient.on('board:role_updated', () => {
+      ownerReceivedRoleDemote = true;
+    });
+
+    const tab1DemotePromise = new Promise((res) => bobTab1.once('board:role_updated', res));
+    const tab2DemotePromise = new Promise((res) => bobTab2.once('board:role_updated', res));
+    const presenceDemotePromise = new Promise((res) => {
+      const onPresence = (payload) => {
+        const bobEntry = payload.users?.find((u) => u.id === collab.user.id);
+        if (bobEntry?.role === 'VIEWER') {
+          ownerClient.off('presence:update', onPresence);
+          res(payload);
+        }
+      };
+      ownerClient.on('presence:update', onPresence);
+    });
+
+    const demoteRes = await request(app)
+      .put(`/api/boards/${boardId}/members/${collab.user.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ role: 'VIEWER' });
+    expect(demoteRes.status).toBe(200);
+    expect(demoteRes.body.role).toBe('VIEWER');
+
+    const [ev1, ev2, presenceDemote] = await Promise.all([
+      tab1DemotePromise,
+      tab2DemotePromise,
+      presenceDemotePromise
+    ]);
+    expect(ev1).toEqual({ boardId, userId: collab.user.id, role: 'VIEWER' });
+    expect(ev2).toEqual({ boardId, userId: collab.user.id, role: 'VIEWER' });
+    expect(ownerReceivedRoleDemote).toBe(false);
+    expect(presenceDemote.users.find((u) => u.id === owner.user.id).role).toBe('OWNER');
+
+    // Backend enforces VIEWER immediately even if Bob's socket or REST client tries to edit
+    const staleSocketEdit = await emitAsync(bobTab1, 'shape:add', {
+      id: 'op-stale-demoted',
+      boardId,
+      shape: { id: 's-bad', type: 'rectangle', x: 1, y: 1, width: 20, height: 20 }
+    });
+    expect(staleSocketEdit.ok).toBe(false);
+    expect(staleSocketEdit.error).toMatch(/read-only/i);
+
+    const staleRestTask = await request(app)
+      .post(`/api/boards/${boardId}/tasks`)
+      .set('Authorization', `Bearer ${collab.token}`)
+      .send({ title: 'Unauthorized task' });
+    expect(staleRestTask.status).toBe(403);
+
+    // Promote VIEWER -> EDITOR while tab1 is connected and tab2 is disconnected
+    bobTab2.disconnect();
+
+    const tab1PromotePromise = new Promise((res) => bobTab1.once('board:role_updated', res));
+    const promoteRes = await request(app)
+      .put(`/api/boards/${boardId}/members/${collab.user.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ role: 'EDITOR' });
+    expect(promoteRes.status).toBe(200);
+
+    const evPromote = await tab1PromotePromise;
+    expect(evPromote).toEqual({ boardId, userId: collab.user.id, role: 'EDITOR' });
+
+    const editorEditAck = await emitAsync(bobTab1, 'shape:add', {
+      id: 'op-after-promote',
+      boardId,
+      shape: { id: 's-promoted', type: 'rectangle', x: 10, y: 10, width: 40, height: 40 }
+    });
+    expect(editorEditAck.ok).toBe(true);
+
+    // Disconnected user reconnects after role change -> receives latest role on board:join
+    bobTab1.disconnect();
+    await request(app)
+      .put(`/api/boards/${boardId}/members/${collab.user.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ role: 'VIEWER' });
+
+    const bobReconnected = await connectSocket(collab.token);
+    const rejoinAck = await emitAsync(bobReconnected, 'board:join', { boardId });
+    expect(rejoinAck.ok).toBe(true);
+    expect(rejoinAck.role).toBe('VIEWER');
+
+    ownerClient.disconnect();
+    bobReconnected.disconnect();
+  });
 });

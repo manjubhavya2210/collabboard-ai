@@ -42,9 +42,14 @@ async function socketAuthMiddleware(socket, next) {
       return next(new Error('Authentication error: Invalid token payload'));
     }
 
-    const user = await authService.getUserById(decoded.userId);
+    const user = await authService.getUserAuthRecordById(decoded.userId);
     if (!user) {
       return next(new Error('Authentication error: User not found'));
+    }
+
+    const tokenVersion = typeof decoded.tokenVersion === 'number' ? decoded.tokenVersion : 0;
+    if (tokenVersion !== user.tokenVersion) {
+      return next(new Error('Authentication error: Session invalidated'));
     }
 
     // Never trust client-supplied user IDs or roles

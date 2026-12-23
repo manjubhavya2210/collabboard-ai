@@ -67,8 +67,9 @@ describe('Auth Flow & Protected Routes', () => {
 
     const disconnectSpy = vi.spyOn(socketUtils, 'disconnectActiveSocket');
 
-    // Logout returns to LoginPage, clears token, and disconnects active socket
-    fireEvent.click(screen.getByRole('button', { name: /log out/i }));
+    // Logout via AccountMenu dropdown returns to LoginPage, clears token, and disconnects active socket
+    fireEvent.click(screen.getByRole('button', { name: /account menu/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /log out/i }));
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('login-page')).toBeInTheDocument();
     expect(localStorage.getItem('collabboard_token')).toBeNull();

@@ -33,12 +33,17 @@ async function authenticate(req, res, next) {
       return res.status(401).json({ error: 'Invalid authentication token payload.' });
     }
 
-    const user = await authService.getUserById(decoded.userId);
+    const user = await authService.getUserAuthRecordById(decoded.userId);
     if (!user) {
       return res.status(401).json({ error: 'Authenticated user no longer exists.' });
     }
 
-    req.user = user;
+    const tokenVersion = typeof decoded.tokenVersion === 'number' ? decoded.tokenVersion : 0;
+    if (tokenVersion !== user.tokenVersion) {
+      return res.status(401).json({ error: 'Session invalidated. Please log in again.' });
+    }
+
+    req.user = authService.sanitizeUser(user);
     next();
   } catch (err) {
     next(err);

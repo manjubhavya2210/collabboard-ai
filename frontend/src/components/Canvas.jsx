@@ -58,6 +58,14 @@ export default function Canvas({
     return () => observer.disconnect();
   }, [updateCanvasDimensions]);
 
+  // Cancel any active stroke if permissions change to read-only mid-draw
+  useEffect(() => {
+    if (readOnly) {
+      isDrawingRef.current = false;
+      currentShapeRef.current = null;
+    }
+  }, [readOnly]);
+
   // Redraw when shapes change
   useEffect(() => {
     if (!canvasRef.current) return;

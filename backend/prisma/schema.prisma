@@ -8,22 +8,29 @@ generator client {
 }
 
 model User {
-  id           Int           @id @default(autoincrement())
-  name         String
-  email        String        @unique
-  passwordHash String
-  createdAt    DateTime      @default(now())
-  memberships  BoardMember[]
+  id                 Int             @id @default(autoincrement())
+  name               String
+  email              String          @unique
+  passwordHash       String
+  tokenVersion       Int             @default(0)
+  createdAt          DateTime        @default(now())
+  memberships        BoardMember[]
+  assignedTasks      Task[]          @relation("AssignedTasks")
+  notifications      Notification[]  @relation("NotificationRecipient")
+  actedNotifications Notification[]  @relation("NotificationActor")
+  boardActivities    BoardActivity[] @relation("ActivityActor")
 }
 
 model Board {
-  id        Int           @id @default(autoincrement())
-  name      String
-  data      String        @default("{}") // JSON string holding canvas shapes and notes
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
-  tasks     Task[]
-  members   BoardMember[]
+  id            Int             @id @default(autoincrement())
+  name          String
+  data          String          @default("{}") // JSON string holding canvas shapes and notes
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  tasks         Task[]
+  members       BoardMember[]
+  activities    BoardActivity[]
+  notifications Notification[]
 }
 
 model BoardMember {
@@ -39,12 +46,55 @@ model BoardMember {
 }
 
 model Task {
+  id            Int            @id @default(autoincrement())
+  boardId       Int
+  title         String
+  status        String         @default("TODO") // Valid values: TODO, IN_PROGRESS, DONE
+  priority      String         @default("MEDIUM") // Valid values: LOW, MEDIUM, HIGH
+  assigneeId    Int?
+  dueDate       DateTime?
+  createdAt     DateTime       @default(now())
+
+  board         Board          @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  assignee      User?          @relation("AssignedTasks", fields: [assigneeId], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@index([boardId, status])
+  @@index([assigneeId])
+}
+
+model Notification {
   id        Int      @id @default(autoincrement())
-  boardId   Int
-  title     String
-  status    String   @default("TODO") // Valid values: TODO, IN_PROGRESS, DONE
-  priority  String   @default("MEDIUM") // Valid values: LOW, MEDIUM, HIGH
+  userId    Int
+  actorId   Int?
+  boardId   Int?
+  taskId    Int?
+  type      String   // BOARD_SHARED, ROLE_CHANGED, TASK_ASSIGNED, TASK_UPDATED, MENTION
+  message   String
+  isRead    Boolean  @default(false)
+  dedupeKey String?
   createdAt DateTime @default(now())
 
-  board     Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user      User     @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor     User?    @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  board     Board?   @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  task      Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([userId, dedupeKey])
+}
+
+model BoardActivity {
+  id          Int      @id @default(autoincrement())
+  boardId     Int
+  userId      Int?
+  actionType  String
+  description String
+  entityId    String?
+  createdAt   DateTime @default(now())
+
+  board       Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user        User?    @relation("ActivityActor", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([boardId, createdAt])
 }

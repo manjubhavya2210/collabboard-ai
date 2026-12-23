@@ -84,15 +84,16 @@ describe('AISummaryModal & Whiteboard AI Summary Integration', () => {
       expect(screen.getByTestId('whiteboard-page')).toBeInTheDocument();
     });
 
-    const aiBtn = screen.getByRole('button', { name: /ai summary/i });
+    // Open AI Assistant menu first to inspect privacy notice and launch AI Summary
+    fireEvent.click(screen.getByRole('button', { name: /ai assistant/i }));
     expect(screen.getByTestId('ai-privacy-notice')).toHaveTextContent(
-      /sent to google.*improve its products.*private info/i
+      /sent to google gemini.*improve google's products.*private or sensitive information/i
     );
-    fireEvent.click(aiBtn);
+    fireEvent.click(screen.getByRole('menuitem', { name: /ai summary/i }));
 
     expect(screen.getByTestId('ai-summary-modal')).toBeInTheDocument();
     expect(screen.getByTestId('ai-modal-privacy-notice')).toHaveTextContent(
-      /sent to google gemini.*improve google products/i
+      /sent to google gemini.*improve google's products.*private or sensitive information/i
     );
 
     fireEvent.click(screen.getByRole('button', { name: /close ai summary/i }));

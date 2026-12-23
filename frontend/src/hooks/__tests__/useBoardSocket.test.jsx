@@ -108,6 +108,49 @@ describe('useBoardSocket hook', () => {
     expect(onFullStateSync).toHaveBeenCalledTimes(2);
   });
 
+  it('invokes onRoleUpdated on board:role_updated events and reconnect ack', () => {
+    const onRoleUpdated = vi.fn();
+
+    renderHook(() =>
+      useBoardSocket({
+        boardId: 7,
+        canEdit: true,
+        onRoleUpdated
+      })
+    );
+
+    mockSocket.emit.mockImplementation((ev, _payload, ack) => {
+      if (ev === 'board:join' && typeof ack === 'function') {
+        ack({ ok: true, role: 'EDITOR', state: { shapes: [], notes: [] }, users: [] });
+      }
+    });
+
+    act(() => {
+      mockListeners.connect();
+    });
+    expect(onRoleUpdated).toHaveBeenLastCalledWith('EDITOR');
+
+    act(() => {
+      mockListeners['board:role_updated']({ boardId: 7, userId: 2, role: 'VIEWER' });
+    });
+    expect(onRoleUpdated).toHaveBeenLastCalledWith('VIEWER');
+
+    // Reconnect after role changed while offline
+    mockSocket.emit.mockImplementation((ev, _payload, ack) => {
+      if (ev === 'board:join' && typeof ack === 'function') {
+        ack({ ok: true, role: 'EDITOR', state: { shapes: [], notes: [] }, users: [] });
+      }
+    });
+
+    act(() => {
+      mockSocket.connected = false;
+      mockListeners.disconnect();
+      mockSocket.connected = true;
+      mockListeners.connect();
+    });
+    expect(onRoleUpdated).toHaveBeenLastCalledWith('EDITOR');
+  });
+
   it('prevents VIEWER from sending edit operations while allowing receives', () => {
     const onRemoteOperation = vi.fn();
 

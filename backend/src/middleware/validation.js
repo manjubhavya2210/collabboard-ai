@@ -188,8 +188,15 @@ function validateBoardUpdate(req, res, next) {
   next();
 }
 
+function isValidIsoDateInput(val) {
+  if (val === null) return true;
+  if (typeof val !== 'string' || !val.trim()) return false;
+  const parsed = new Date(val);
+  return !Number.isNaN(parsed.getTime());
+}
+
 function validateTaskCreate(req, res, next) {
-  const { title, status, priority } = req.body;
+  const { title, status, priority, assigneeId, dueDate } = req.body;
 
   if (!title || typeof title !== 'string' || title.trim() === '' || title.trim().length > 250) {
     return res.status(400).json({
@@ -209,15 +216,37 @@ function validateTaskCreate(req, res, next) {
     });
   }
 
+  if (assigneeId !== undefined && assigneeId !== null) {
+    const parsedAssignee = parseInt(assigneeId, 10);
+    if (isNaN(parsedAssignee) || parsedAssignee <= 0 || String(parsedAssignee) !== String(assigneeId)) {
+      return res.status(400).json({
+        error: "Field 'assigneeId' must be a valid positive user ID or null."
+      });
+    }
+    req.body.assigneeId = parsedAssignee;
+  }
+
+  if (dueDate !== undefined && !isValidIsoDateInput(dueDate)) {
+    return res.status(400).json({
+      error: "Field 'dueDate' must be a valid ISO date string or null."
+    });
+  }
+
   next();
 }
 
 function validateTaskUpdate(req, res, next) {
-  const { title, status, priority } = req.body;
+  const { title, status, priority, assigneeId, dueDate } = req.body;
 
-  if (title === undefined && status === undefined && priority === undefined) {
+  if (
+    title === undefined &&
+    status === undefined &&
+    priority === undefined &&
+    assigneeId === undefined &&
+    dueDate === undefined
+  ) {
     return res.status(400).json({
-      error: "At least one field ('title', 'status', 'priority') must be provided for update."
+      error: "At least one field ('title', 'status', 'priority', 'assigneeId', 'dueDate') must be provided for update."
     });
   }
 
@@ -242,6 +271,116 @@ function validateTaskUpdate(req, res, next) {
     });
   }
 
+  if (assigneeId !== undefined && assigneeId !== null) {
+    const parsedAssignee = parseInt(assigneeId, 10);
+    if (isNaN(parsedAssignee) || parsedAssignee <= 0 || String(parsedAssignee) !== String(assigneeId)) {
+      return res.status(400).json({
+        error: "Field 'assigneeId' must be a valid positive user ID or null."
+      });
+    }
+    req.body.assigneeId = parsedAssignee;
+  }
+
+  if (dueDate !== undefined && !isValidIsoDateInput(dueDate)) {
+    return res.status(400).json({
+      error: "Field 'dueDate' must be a valid ISO date string or null."
+    });
+  }
+
+  next();
+}
+
+function validateTemplateBoardCreate(req, res, next) {
+  const { templateId, name } = req.body || {};
+
+  if (typeof templateId !== 'string' || !templateId.trim() || templateId.trim().length > 80) {
+    return res.status(400).json({
+      error: "Field 'templateId' is required."
+    });
+  }
+
+  if (name !== undefined && (typeof name !== 'string' || name.trim() === '' || name.trim().length > 120)) {
+    return res.status(400).json({
+      error: "Field 'name' must be between 1 and 120 characters."
+    });
+  }
+
+  next();
+}
+
+function validateProfileUpdate(req, res, next) {
+  const { name, email, password, passwordHash, tokenVersion } = req.body || {};
+
+  if (email !== undefined) {
+    return res.status(400).json({
+      error: 'Registered email address is read-only and cannot be changed.'
+    });
+  }
+
+  if (password !== undefined || passwordHash !== undefined || tokenVersion !== undefined) {
+    return res.status(400).json({
+      error: 'Unsupported field in profile update. Only display name can be updated here.'
+    });
+  }
+
+  if (typeof name !== 'string' || !NAME_REGEX.test(name.trim())) {
+    return res.status(400).json({
+      error: "Field 'name' must be 3-30 characters and contain only letters, spaces, hyphens, or apostrophes."
+    });
+  }
+
+  next();
+}
+
+function validatePasswordChange(req, res, next) {
+  const { currentPassword, newPassword, confirmNewPassword } = req.body || {};
+
+  if (
+    typeof currentPassword !== 'string' ||
+    currentPassword === '' ||
+    currentPassword.length > 128
+  ) {
+    return res.status(400).json({
+      error: "Field 'currentPassword' is required."
+    });
+  }
+
+  if (
+    typeof newPassword !== 'string' ||
+    newPassword.length < 8 ||
+    newPassword.length > 64 ||
+    !PASSWORD_HAS_LETTER.test(newPassword) ||
+    !PASSWORD_HAS_NUMBER.test(newPassword)
+  ) {
+    return res.status(400).json({
+      error: "Field 'newPassword' must be 8-64 characters and include at least one letter and one number."
+    });
+  }
+
+  if (typeof confirmNewPassword !== 'string' || confirmNewPassword !== newPassword) {
+    return res.status(400).json({
+      error: 'New passwords do not match.'
+    });
+  }
+
+  next();
+}
+
+function validateAccountDelete(req, res, next) {
+  const { password, confirmation } = req.body || {};
+
+  if (typeof password !== 'string' || password === '' || password.length > 128) {
+    return res.status(400).json({
+      error: "Field 'password' is required to delete your account."
+    });
+  }
+
+  if (confirmation !== 'DELETE') {
+    return res.status(400).json({
+      error: "Confirmation must exactly match 'DELETE' to delete your account."
+    });
+  }
+
   next();
 }
 
@@ -257,5 +396,9 @@ module.exports = {
   validateBoardCreate,
   validateBoardUpdate,
   validateTaskCreate,
-  validateTaskUpdate
+  validateTaskUpdate,
+  validateTemplateBoardCreate,
+  validateProfileUpdate,
+  validatePasswordChange,
+  validateAccountDelete
 };

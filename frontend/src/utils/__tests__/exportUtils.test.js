@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { drawStickyNoteOnCanvas } from '../canvasRenderer';
+import { drawShape, drawStickyNoteOnCanvas } from '../canvasRenderer';
 import { exportBoardAsPNG } from '../exportUtils';
 
 describe('exportUtils & drawStickyNoteOnCanvas', () => {
@@ -11,6 +11,8 @@ describe('exportUtils & drawStickyNoteOnCanvas', () => {
       fill: vi.fn(),
       stroke: vi.fn(),
       fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      ellipse: vi.fn(),
       fillText: vi.fn(),
       measureText: vi.fn(() => ({ width: 50 })),
       moveTo: vi.fn(),
@@ -44,6 +46,8 @@ describe('exportUtils & drawStickyNoteOnCanvas', () => {
       fill: vi.fn(),
       stroke: vi.fn(),
       fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      ellipse: vi.fn(),
       fillText: vi.fn(),
       measureText: vi.fn(() => ({ width: 50 })),
       moveTo: vi.fn(),
@@ -69,10 +73,18 @@ describe('exportUtils & drawStickyNoteOnCanvas', () => {
       return origCreateElement(tagName);
     });
 
-    const shapes = [{ id: 's1', type: 'pen', points: [{ x: 10, y: 10 }, { x: 20, y: 20 }] }];
+    const shapes = [
+      { id: 's1', type: 'pen', points: [{ x: 10, y: 10 }, { x: 20, y: 20 }] },
+      { id: 'd1', type: 'rectangle', x: 80, y: 80, width: 170, height: 70, color: '#2563eb', fillColor: '#eff6ff', label: 'Auth Service' },
+      { id: 'd2', type: 'ellipse', cx: 400, cy: 115, rx: 85, ry: 35, color: '#0f766e', fillColor: '#f0fdfa', label: 'Database' },
+      { id: 'd3', type: 'line', x1: 250, y1: 115, x2: 315, y2: 115, color: '#475569', arrowhead: true, label: 'SQL' }
+    ];
     const notes = [{ id: 'n1', x: 100, y: 100, text: 'Export test note', color: '#fed7aa' }];
 
     expect(() => exportBoardAsPNG('TestBoard', shapes, notes)).not.toThrow();
+    expect(mockCtx.fillText).toHaveBeenCalledWith('Auth Service', expect.any(Number), expect.any(Number));
+    expect(mockCtx.fillText).toHaveBeenCalledWith('Database', expect.any(Number), expect.any(Number));
+    expect(mockCtx.fillText).toHaveBeenCalledWith('SQL', expect.any(Number), expect.any(Number));
     expect(mockToDataURL).toHaveBeenCalledWith('image/png');
 
     vi.restoreAllMocks();

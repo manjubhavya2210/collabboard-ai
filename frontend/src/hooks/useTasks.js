@@ -1,6 +1,16 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../utils/api';
 
+export function isTaskOverdue(task) {
+  if (!task || !task.dueDate || task.status === 'DONE') return false;
+  const dueTime = new Date(task.dueDate).getTime();
+  if (Number.isNaN(dueTime)) return false;
+  // Compare against start of today or exact timestamp so dates earlier than today clearly flag overdue
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  return dueTime < todayStart.getTime();
+}
+
 export function useTasks(boardId, socket = null) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -65,13 +75,23 @@ export function useTasks(boardId, socket = null) {
     };
   }, [socket, boardId]);
 
-  const addTask = useCallback(async ({ title, priority = 'MEDIUM', status = 'TODO' }) => {
+  const addTask = useCallback(async ({
+    title,
+    priority = 'MEDIUM',
+    status = 'TODO',
+    assigneeId = undefined,
+    dueDate = undefined
+  }) => {
     if (!boardId || !title.trim()) return;
     setError(null);
     try {
+      const payload = { title, priority, status };
+      if (assigneeId !== undefined) payload.assigneeId = assigneeId;
+      if (dueDate !== undefined) payload.dueDate = dueDate;
+
       const res = await apiFetch(`/api/boards/${boardId}/tasks`, {
         method: 'POST',
-        body: JSON.stringify({ title, priority, status })
+        body: JSON.stringify(payload)
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));

@@ -103,6 +103,21 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
+  const updateUser = useCallback((nextUser) => {
+    if (!nextUser) return;
+    setUser(nextUser);
+  }, []);
+
+  const refreshSession = useCallback((nextToken, nextUser) => {
+    if (nextToken) {
+      setAuthToken(nextToken);
+      setToken(nextToken);
+    }
+    if (nextUser) {
+      setUser(nextUser);
+    }
+  }, []);
+
   const value = {
     user,
     token,
@@ -110,7 +125,9 @@ export function AuthProvider({ children }) {
     loading,
     login,
     register,
-    logout
+    logout,
+    updateUser,
+    refreshSession
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -119,6 +119,7 @@ export function useBoardSocket({
   boardId,
   canEdit = true,
   onFullStateSync,
+  onRoleUpdated,
   onRemoteOperation,
   onPersisted,
   onPersistError,
@@ -139,6 +140,7 @@ export function useBoardSocket({
   // Keep latest callbacks in refs to avoid reconnecting socket when callbacks change
   const callbacksRef = useRef({
     onFullStateSync,
+    onRoleUpdated,
     onRemoteOperation,
     onPersisted,
     onPersistError,
@@ -146,6 +148,7 @@ export function useBoardSocket({
   });
   callbacksRef.current = {
     onFullStateSync,
+    onRoleUpdated,
     onRemoteOperation,
     onPersisted,
     onPersistError,
@@ -187,6 +190,9 @@ export function useBoardSocket({
         if (ack?.ok) {
           if (ack.state && typeof callbacksRef.current.onFullStateSync === 'function') {
             callbacksRef.current.onFullStateSync(ack.state);
+          }
+          if (typeof ack.role === 'string' && typeof callbacksRef.current.onRoleUpdated === 'function') {
+            callbacksRef.current.onRoleUpdated(ack.role);
           }
           if (Array.isArray(ack.users)) {
             setOnlineUsers(ack.users);
@@ -245,6 +251,16 @@ export function useBoardSocket({
       }
     });
 
+    socket.on('board:role_updated', (payload) => {
+      if (
+        Number(payload?.boardId) === Number(boardId) &&
+        typeof payload.role === 'string' &&
+        typeof callbacksRef.current.onRoleUpdated === 'function'
+      ) {
+        callbacksRef.current.onRoleUpdated(payload.role);
+      }
+    });
+
     socket.on('cursor:move', (payload) => {
       if (Number(payload?.boardId) !== Number(boardId) || !payload.userId) return;
       setRemoteCursors((prev) => ({
@@ -293,6 +309,12 @@ export function useBoardSocket({
         }
       });
     }
+
+    socket.on('notification:new', (payload) => {
+      if (typeof window !== 'undefined' && payload) {
+        window.dispatchEvent(new CustomEvent('collabboard:notification', { detail: payload }));
+      }
+    });
 
     return () => {
       if (socket.connected) {

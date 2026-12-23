@@ -55,9 +55,18 @@ const aiGlobalRateLimiter = createRateLimiter({
   keyGenerator: () => 'global'
 });
 
+const accountSecurityRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: 'Too many account security attempts. Please try again later.',
+  keyGenerator: (req) =>
+    req.user?.id ? `user:${req.user.id}` : req.ip || req.socket?.remoteAddress || 'unknown'
+});
+
 module.exports = {
   createRateLimiter,
   loginRateLimiter,
   aiRateLimiter,
-  aiGlobalRateLimiter
+  aiGlobalRateLimiter,
+  accountSecurityRateLimiter
 };

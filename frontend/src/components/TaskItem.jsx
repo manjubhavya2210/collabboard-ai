@@ -1,9 +1,15 @@
 import React, { useState } from 'react';
 import StatusBadge from './StatusBadge';
+import { isTaskOverdue } from '../hooks/useTasks';
 
-export default function TaskItem({ task, onUpdate, onDelete, readOnly = false }) {
+export default function TaskItem({ task, members = [], onUpdate, onDelete, readOnly = false }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState(task.title);
+
+  const overdue = isTaskOverdue(task);
+  const dueDateValue = task.dueDate
+    ? new Date(task.dueDate).toISOString().slice(0, 10)
+    : '';
 
   const handleTitleSubmit = () => {
     if (editedTitle.trim() && editedTitle !== task.title) {
@@ -24,11 +30,19 @@ export default function TaskItem({ task, onUpdate, onDelete, readOnly = false })
   };
 
   return (
-    <div className={`task-item task-status-${task.status.toLowerCase().replace('_', '-')}`} data-testid={`task-item-${task.id}`}>
+    <div
+      className={`task-item task-status-${task.status.toLowerCase().replace('_', '-')} ${overdue ? 'task-overdue' : ''}`}
+      data-testid={`task-item-${task.id}`}
+    >
       <div className="task-header">
         <div className="task-badges">
           <StatusBadge type="priority" value={task.priority} />
           <StatusBadge type="status" value={task.status} />
+          {overdue && (
+            <span className="overdue-pill" data-testid={`task-overdue-${task.id}`}>
+              Overdue
+            </span>
+          )}
         </div>
         {!readOnly && (
           <button
@@ -95,6 +109,62 @@ export default function TaskItem({ task, onUpdate, onDelete, readOnly = false })
           </select>
         </label>
       </div>
+
+      {(members.length > 0 || dueDateValue || !readOnly) && (
+        <div className="task-controls task-meta-controls">
+          <label className="task-control-label">
+            Assignee:
+            {readOnly ? (
+              <span className="task-readonly-meta">
+                {task.assignee?.name || 'Unassigned'}
+              </span>
+            ) : (
+              <select
+                className="task-select"
+                value={task.assigneeId || ''}
+                onChange={(e) =>
+                  onUpdate(task.id, {
+                    assigneeId: e.target.value ? Number(e.target.value) : null
+                  })
+                }
+                aria-label="Change assignee"
+              >
+                <option value="">Unassigned</option>
+                {members.map((m) => {
+                  const uid = m.userId || m.user?.id;
+                  const uname = m.user?.name || m.name || `User #${uid}`;
+                  return (
+                    <option key={uid} value={uid}>
+                      {uname}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+          </label>
+
+          <label className="task-control-label">
+            Due Date:
+            {readOnly ? (
+              <span className="task-readonly-meta">
+                {dueDateValue || 'No due date'}
+              </span>
+            ) : (
+              <input
+                type="date"
+                className="task-date-input"
+                value={dueDateValue}
+                onChange={(e) =>
+                  onUpdate(task.id, {
+                    dueDate: e.target.value ? `${e.target.value}T23:59:59.000Z` : null
+                  })
+                }
+                aria-label="Change due date"
+              />
+            )}
+          </label>
+        </div>
+      )}
     </div>
   );
 }

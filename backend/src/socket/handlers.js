@@ -1,4 +1,6 @@
 const boardService = require('../services/boardService');
+const { recordActivity, shouldLogThrottledEvent } = require('../services/activityService');
+const { notifyMentionedBoardMembers } = require('../services/notificationService');
 const { VALID_OP_TYPES } = require('./applyOperation');
 
 function parsePositiveInt(val) {
@@ -12,6 +14,8 @@ function parsePositiveInt(val) {
 
 function registerSocketHandlers(io, socket, store) {
   const joinedBoards = new Set();
+  const userRoom = `user:${socket.user.id}`;
+  socket.join(userRoom);
 
   function sendRejection(ack, message) {
     socket.emit('board:error', { error: message });
@@ -151,6 +155,118 @@ function registerSocketHandlers(io, socket, store) {
         if (typeof ack === 'function') {
           ack({ ok: true, duplicate: false, revision: result.revision });
         }
+
+        // Persist meaningful board activity and @mention notifications asynchronously
+        (async () => {
+          try {
+            if (eventName === 'note:add') {
+              const isAiNote = String(op.note?.id || '').startsWith('ai-idea-');
+              await recordActivity(
+                {
+                  boardId,
+                  userId: socket.user.id,
+                  actionType: isAiNote ? 'AI_CONTENT_INSERTED' : 'NOTE_CREATED',
+                  description: isAiNote
+                    ? 'Added AI brainstorming sticky note'
+                    : 'Added a sticky note',
+                  entityId: op.note?.id ? String(op.note.id) : null
+                },
+                io
+              );
+              if (typeof op.note?.text === 'string' && op.note.text.includes('@')) {
+                const board = await boardService.getBoardById(boardId);
+                await notifyMentionedBoardMembers(
+                  {
+                    boardId,
+                    boardName: board?.name,
+                    actorId: socket.user.id,
+                    actorName: socket.user.name,
+                    text: op.note.text,
+                    entityKey: `note-${op.note?.id || Date.now()}`
+                  },
+                  io
+                );
+              }
+            } else if (eventName === 'note:update') {
+              const hasTextEdit = op.updates?.text !== undefined;
+              const hasColorEdit = op.updates?.color !== undefined;
+              if (hasTextEdit || hasColorEdit) {
+                const key = `note-edit:${boardId}:${op.noteId || 'x'}:${hasTextEdit ? 'text' : 'color'}`;
+                if (shouldLogThrottledEvent(key, 3500)) {
+                  await recordActivity(
+                    {
+                      boardId,
+                      userId: socket.user.id,
+                      actionType: 'NOTE_UPDATED',
+                      description: hasTextEdit
+                        ? 'Edited sticky note content'
+                        : 'Changed sticky note color',
+                      entityId: op.noteId ? String(op.noteId) : null
+                    },
+                    io
+                  );
+                }
+                if (hasTextEdit && typeof op.updates.text === 'string' && op.updates.text.includes('@')) {
+                  const board = await boardService.getBoardById(boardId);
+                  await notifyMentionedBoardMembers(
+                    {
+                      boardId,
+                      boardName: board?.name,
+                      actorId: socket.user.id,
+                      actorName: socket.user.name,
+                      text: op.updates.text,
+                      entityKey: `note-${op.noteId}`
+                    },
+                    io
+                  );
+                }
+              }
+            } else if (eventName === 'note:remove') {
+              await recordActivity(
+                {
+                  boardId,
+                  userId: socket.user.id,
+                  actionType: 'NOTE_DELETED',
+                  description: 'Deleted a sticky note',
+                  entityId: op.noteId ? String(op.noteId) : null
+                },
+                io
+              );
+            } else if (eventName === 'shape:add') {
+              const isAiDiagram = String(op.shape?.id || '').startsWith('diag-');
+              const throttleKey = isAiDiagram
+                ? `ai-diag:${boardId}:${socket.user.id}`
+                : `shape-add:${boardId}:${socket.user.id}`;
+              if (shouldLogThrottledEvent(throttleKey, 3000)) {
+                await recordActivity(
+                  {
+                    boardId,
+                    userId: socket.user.id,
+                    actionType: isAiDiagram ? 'AI_CONTENT_INSERTED' : 'SHAPE_ADDED',
+                    description: isAiDiagram
+                      ? 'Inserted AI-generated diagram onto the board'
+                      : 'Added drawing shapes to the canvas',
+                    entityId: op.shape?.id ? String(op.shape.id) : null
+                  },
+                  io
+                );
+              }
+            } else if (eventName === 'board:clear') {
+              await recordActivity(
+                {
+                  boardId,
+                  userId: socket.user.id,
+                  actionType: 'BOARD_CLEARED',
+                  description: 'Cleared canvas drawings',
+                  entityId: String(boardId)
+                },
+                io
+              );
+            }
+          } catch (actErr) {
+            console.error(`Socket activity logging error on board ${boardId}:`, actErr.message);
+          }
+        })();
       } catch (err) {
         sendRejection(ack, err.message || 'Failed to apply operation.');
       }

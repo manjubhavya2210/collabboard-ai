@@ -1,15 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../utils/api';
 import AccountMenu from '../components/AccountMenu';
+import NotificationBell from '../components/NotificationBell';
+import TemplatePickerModal from '../components/TemplatePickerModal';
+import AnalyticsDashboard from '../components/AnalyticsDashboard';
 
-export default function BoardsPage({ onSelectBoard }) {
+export default function BoardsPage({ onSelectBoard, onOpenProfile }) {
   const [myBoards, setMyBoards] = useState([]);
   const [sharedBoards, setSharedBoards] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [newBoardName, setNewBoardName] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [renamingId, setRenamingId] = useState(null);
   const [renamingText, setRenamingText] = useState('');
+  const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
+  const [analyticsRefresh, setAnalyticsRefresh] = useState(0);
 
   const fetchBoards = async () => {
     setLoading(true);
@@ -76,6 +82,7 @@ export default function BoardsPage({ onSelectBoard }) {
       const res = await apiFetch(`/api/boards/${id}`, { method: 'DELETE' });
       if (res.ok) {
         setMyBoards((prev) => prev.filter((b) => b.id !== id));
+        setAnalyticsRefresh((c) => c + 1);
       } else {
         const errData = await res.json().catch(() => ({}));
         setError(errData.error || 'Failed to delete board.');
@@ -118,99 +125,155 @@ export default function BoardsPage({ onSelectBoard }) {
     }
   };
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredMyBoards = normalizedQuery
+    ? myBoards.filter((b) => b.name.toLowerCase().includes(normalizedQuery))
+    : myBoards;
+  const filteredSharedBoards = normalizedQuery
+    ? sharedBoards.filter(
+        (b) =>
+          b.name.toLowerCase().includes(normalizedQuery) ||
+          (b.owner?.name || '').toLowerCase().includes(normalizedQuery)
+      )
+    : sharedBoards;
+
   const renderBoardCard = (b, isSharedSection = false) => {
     const role = b.role || 'OWNER';
     const canModify = role === 'OWNER' || role === 'EDITOR';
     const canDelete = role === 'OWNER';
+    const taskCount = b.tasks ? b.tasks.length : 0;
 
     return (
-      <div
+      <article
         key={b.id}
-        className="board-grid-card"
+        className={`board-grid-card ${isSharedSection ? 'board-card-shared' : 'board-card-owned'}`}
         onClick={() => onSelectBoard(b.id)}
         data-testid={`board-card-${b.id}`}
       >
-        <div className="board-card-top">
-          {renamingId === b.id ? (
-            <div className="rename-form" onClick={(e) => e.stopPropagation()}>
-              <input
-                type="text"
-                value={renamingText}
-                onChange={(e) => setRenamingText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleSaveRename(b.id, e);
-                  if (e.key === 'Escape') setRenamingId(null);
-                }}
-                autoFocus
-                className="rename-input"
-              />
-              <button
-                className="save-rename-btn"
-                onClick={(e) => handleSaveRename(b.id, e)}
-              >
-                Save
-              </button>
-            </div>
-          ) : (
-            <div className="board-card-title-row">
-              <h3 className="board-card-title">{b.name}</h3>
-              <span className={`role-pill role-${role.toLowerCase()}`}>{role}</span>
-            </div>
-          )}
-        </div>
+        <div className="board-card-accent" aria-hidden="true" />
+        <div className="board-card-body">
+          <div className="board-card-top">
+            {renamingId === b.id ? (
+              <div className="rename-form" onClick={(e) => e.stopPropagation()}>
+                <input
+                  type="text"
+                  value={renamingText}
+                  onChange={(e) => setRenamingText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveRename(b.id, e);
+                    if (e.key === 'Escape') setRenamingId(null);
+                  }}
+                  autoFocus
+                  className="rename-input"
+                />
+                <button
+                  type="button"
+                  className="save-rename-btn"
+                  onClick={(e) => handleSaveRename(b.id, e)}
+                >
+                  Save
+                </button>
+              </div>
+            ) : (
+              <div className="board-card-title-row">
+                <h3 className="board-card-title">{b.name}</h3>
+                <span className={`role-pill role-${role.toLowerCase()}`}>{role}</span>
+              </div>
+            )}
+          </div>
 
-        <p className="board-card-meta">
-          Tasks: {b.tasks ? b.tasks.length : 0} &bull; Updated:{' '}
-          {new Date(b.updatedAt || b.createdAt).toLocaleDateString()}
-          {isSharedSection && b.owner && (
-            <>
-              <br />
-              Shared by {b.owner.name || b.owner.email}
-            </>
-          )}
-        </p>
+          <div className="board-card-meta">
+            <span className="board-meta-chip">
+              {taskCount} {taskCount === 1 ? 'task' : 'tasks'}
+            </span>
+            <span className="board-meta-date">
+              Updated {new Date(b.updatedAt || b.createdAt).toLocaleDateString()}
+            </span>
+            {isSharedSection && b.owner && (
+              <p className="board-shared-owner">
+                Shared by {b.owner.name || b.owner.email}
+              </p>
+            )}
+          </div>
+        </div>
 
         <div className="board-card-actions">
-          {canModify && (
-            <button
-              className="card-action-btn rename-btn"
-              onClick={(e) => handleStartRename(b, e)}
-              title="Rename board"
-            >
-              ✏️ Rename
-            </button>
-          )}
-          {canDelete && (
-            <button
-              className="card-action-btn delete-btn"
-              onClick={(e) => handleDelete(b.id, e)}
-              title="Delete board"
-            >
-              🗑️ Delete
-            </button>
-          )}
-          {!canModify && (
-            <span className="readonly-hint">Read-only access</span>
-          )}
+          <div className="board-card-action-group">
+            {canModify && (
+              <button
+                type="button"
+                className="card-action-btn rename-btn"
+                onClick={(e) => handleStartRename(b, e)}
+                title="Rename board"
+              >
+                Rename
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                className="card-action-btn delete-btn"
+                onClick={(e) => handleDelete(b.id, e)}
+                title="Delete board"
+              >
+                Delete
+              </button>
+            )}
+            {!canModify && (
+              <span className="readonly-hint">Read-only access</span>
+            )}
+          </div>
+          <span className="board-open-cue" aria-hidden="true">
+            Open →
+          </span>
         </div>
-      </div>
+      </article>
     );
   };
 
   return (
-    <div className="boards-page" data-testid="boards-page">
-      <header className="boards-page-header boards-header-row">
-        <div className="logo-section">
-          <h1>CollabBoard AI</h1>
-          <p className="subtitle">Whiteboard &amp; Task Workspace</p>
-        </div>
+    <div className="dashboard-shell" data-testid="boards-page">
+      <header className="saas-navbar">
+        <div className="saas-navbar-inner">
+          <div className="brand-title-block">
+            <span className="brand-logo-mark" aria-hidden="true">C</span>
+            <div>
+              <h1 className="navbar-title">CollabBoard AI</h1>
+              <p className="navbar-subtitle">Visual Workspace &amp; AI Collaboration</p>
+            </div>
+          </div>
 
-        <AccountMenu />
+          <div className="navbar-actions-group">
+            <NotificationBell
+              onNavigateBoard={(boardId) => onSelectBoard(boardId)}
+              connectUserSocket
+            />
+            <AccountMenu onOpenProfile={onOpenProfile} />
+          </div>
+        </div>
       </header>
 
-      <main className="boards-page-content">
-        <section className="create-board-card">
-          <h2>Create a New Board</h2>
+      <main className="boards-page">
+        <section className="dashboard-hero-card">
+          <div className="dashboard-hero-header">
+            <div>
+              <h2>Create a New Board</h2>
+              <p className="dashboard-hero-desc">
+                Start from a blank canvas or launch a ready-made template for projects, sprints, or study plans.
+              </p>
+            </div>
+            <div className="dashboard-stats-strip">
+              <div className="dashboard-stat-pill">
+                <span className="stat-number">{myBoards.length}</span>
+                <span className="stat-label">My Boards</span>
+              </div>
+              <div className="dashboard-stat-pill teal">
+                <span className="stat-number">{sharedBoards.length}</span>
+                <span className="stat-label">Shared</span>
+              </div>
+            </div>
+          </div>
+
           <form onSubmit={handleCreate} className="create-board-form">
             <input
               type="text"
@@ -222,13 +285,41 @@ export default function BoardsPage({ onSelectBoard }) {
             <button type="submit" className="create-board-submit-btn">
               + Create Board
             </button>
+            <button
+              type="button"
+              className="template-open-btn"
+              onClick={() => setIsTemplatesOpen(true)}
+            >
+              📋 Use Template
+            </button>
           </form>
         </section>
 
+        <AnalyticsDashboard refreshTrigger={analyticsRefresh} />
+
+        <div className="dashboard-toolbar-row">
+          <input
+            type="search"
+            className="dashboard-search-input"
+            placeholder="Filter boards by name or owner..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Filter boards"
+          />
+          <button
+            type="button"
+            className="refresh-btn"
+            onClick={fetchBoards}
+            title="Refresh boards"
+          >
+            ↻ Refresh
+          </button>
+        </div>
+
         {error && (
-          <div className="error-alert">
+          <div className="error-alert" role="alert">
             <span>{error}</span>
-            <button onClick={fetchBoards} className="retry-btn">
+            <button type="button" onClick={fetchBoards} className="retry-btn">
               Retry
             </button>
           </div>
@@ -236,10 +327,10 @@ export default function BoardsPage({ onSelectBoard }) {
 
         <section className="boards-list-section" data-testid="my-boards-section">
           <div className="boards-section-header">
-            <h2>My Boards</h2>
-            <button className="refresh-btn" onClick={fetchBoards} title="Refresh boards">
-              🔄 Refresh
-            </button>
+            <div className="section-heading-group">
+              <h2>My Boards</h2>
+              <span className="section-count-badge">{filteredMyBoards.length}</span>
+            </div>
           </div>
 
           {loading ? (
@@ -247,37 +338,61 @@ export default function BoardsPage({ onSelectBoard }) {
               <div className="spinner" />
               <p>Loading your boards...</p>
             </div>
-          ) : myBoards.length === 0 ? (
-            <div className="empty-state">
-              <p>No boards created yet. Create your first board above to get started!</p>
+          ) : filteredMyBoards.length === 0 ? (
+            <div className="empty-state dashboard-empty-card">
+              <h3>{normalizedQuery ? 'No matching boards' : 'No boards yet'}</h3>
+              <p>
+                {normalizedQuery
+                  ? 'Try clearing your filter query.'
+                  : 'Create your first board above to launch a whiteboard.'}
+              </p>
             </div>
           ) : (
             <div className="boards-grid">
-              {myBoards.map((b) => renderBoardCard(b, false))}
+              {filteredMyBoards.map((b) => renderBoardCard(b, false))}
             </div>
           )}
         </section>
 
         <section className="boards-list-section shared-boards-section" data-testid="shared-boards-section">
           <div className="boards-section-header">
-            <h2>Shared with Me</h2>
+            <div className="section-heading-group">
+              <h2>Shared with Me</h2>
+              <span className="section-count-badge">{filteredSharedBoards.length}</span>
+            </div>
           </div>
 
           {loading ? (
             <div className="loading-state">
               <p>Loading shared boards...</p>
             </div>
-          ) : sharedBoards.length === 0 ? (
-            <div className="empty-state">
-              <p>No boards have been shared with you yet.</p>
+          ) : filteredSharedBoards.length === 0 ? (
+            <div className="empty-state dashboard-empty-card">
+              <h3>{normalizedQuery ? 'No matching shared boards' : 'Nothing shared with you yet'}</h3>
+              <p>
+                {normalizedQuery
+                  ? 'Try another search term.'
+                  : 'Boards shared with you by teammates will appear here.'}
+              </p>
             </div>
           ) : (
             <div className="boards-grid">
-              {sharedBoards.map((b) => renderBoardCard(b, true))}
+              {filteredSharedBoards.map((b) => renderBoardCard(b, true))}
             </div>
           )}
         </section>
       </main>
+
+      <TemplatePickerModal
+        isOpen={isTemplatesOpen}
+        onClose={() => setIsTemplatesOpen(false)}
+        onBoardCreated={(createdBoard) => {
+          setIsTemplatesOpen(false);
+          setMyBoards((prev) => [createdBoard, ...prev]);
+          setAnalyticsRefresh((c) => c + 1);
+          onSelectBoard(createdBoard.id);
+        }}
+      />
     </div>
   );
 }

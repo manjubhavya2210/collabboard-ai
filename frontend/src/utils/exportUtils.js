@@ -21,13 +21,13 @@ export function exportBoardAsPNG(boardName = 'collabboard', shapes = [], notes =
         if (shape.y1 > maxY) maxY = shape.y1 + 100;
         if (shape.y2 > maxY) maxY = shape.y2 + 100;
       } else if (shape.type === 'rectangle') {
-        const right = shape.x + shape.width;
-        const bottom = shape.y + shape.height;
+        const right = shape.width >= 0 ? shape.x + shape.width : shape.x;
+        const bottom = shape.height >= 0 ? shape.y + shape.height : shape.y;
         if (right > maxX) maxX = right + 100;
         if (bottom > maxY) maxY = bottom + 100;
       } else if (shape.type === 'ellipse') {
-        const right = shape.cx + (shape.rx || 0);
-        const bottom = shape.cy + (shape.ry || 0);
+        const right = shape.cx + Math.abs(shape.rx || 0);
+        const bottom = shape.cy + Math.abs(shape.ry || 0);
         if (right > maxX) maxX = right + 100;
         if (bottom > maxY) maxY = bottom + 100;
       }

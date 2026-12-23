@@ -6,19 +6,29 @@ import StickyNote from '../components/StickyNote';
 import TaskPanel from '../components/TaskPanel';
 import ShareDialog from '../components/ShareDialog';
 import AISummaryModal from '../components/AISummaryModal';
+import AIGroupNotesModal from '../components/AIGroupNotesModal';
+import AIGenerateTasksModal from '../components/AIGenerateTasksModal';
+import AIDiagramModal from '../components/AIDiagramModal';
+import AIBrainstormModal from '../components/AIBrainstormModal';
+import KanbanBoardModal from '../components/KanbanBoardModal';
 import { useBoard } from '../hooks/useBoard';
 import { useTasks } from '../hooks/useTasks';
 import { exportBoardAsPNG } from '../utils/exportUtils';
 
 const CURSOR_COLORS = ['#ef4444', '#10b981', '#8b5cf6', '#f97316', '#ec4899', '#0ea5e9'];
 
-export default function Whiteboard({ boardId, onBackToBoards }) {
+export default function Whiteboard({ boardId, onBackToBoards, onOpenProfile, onNavigateBoard }) {
   const [activeTool, setActiveTool] = useState('pen');
   const [color, setColor] = useState('#000000');
   const [strokeWidth, setStrokeWidth] = useState(2);
   const [isTasksOpen, setIsTasksOpen] = useState(true);
+  const [isKanbanOpen, setIsKanbanOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isAISummaryOpen, setIsAISummaryOpen] = useState(false);
+  const [isAIGroupingOpen, setIsAIGroupingOpen] = useState(false);
+  const [isAITasksOpen, setIsAITasksOpen] = useState(false);
+  const [isAIDiagramOpen, setIsAIDiagramOpen] = useState(false);
+  const [isAIBrainstormOpen, setIsAIBrainstormOpen] = useState(false);
 
   const {
     board,
@@ -31,6 +41,7 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
     saveStatus,
     saveNow,
     addShape,
+    addShapesBatch,
     clearCanvas,
     addNote,
     updateNote,
@@ -40,6 +51,7 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
     canUndo,
     canRedo,
     updateBoardName,
+    setBoardMembers,
     onlineUsers,
     remoteCursors,
     emitCursorMove,
@@ -132,8 +144,14 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
         readOnly={!canEdit}
         onRenameBoard={updateBoardName}
         onBackToBoards={onBackToBoards}
+        onOpenProfile={onOpenProfile}
+        onNavigateBoard={onNavigateBoard}
         onOpenShare={() => setIsShareOpen(true)}
         onOpenAISummary={() => setIsAISummaryOpen(true)}
+        onOpenAIGrouping={() => setIsAIGroupingOpen(true)}
+        onOpenAITasks={() => setIsAITasksOpen(true)}
+        onOpenAIDiagram={() => setIsAIDiagramOpen(true)}
+        onOpenAIBrainstorm={() => setIsAIBrainstormOpen(true)}
         saveStatus={saveStatus}
         onSaveNow={saveNow}
         onlineUsers={onlineUsers}
@@ -219,8 +237,11 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
           </div>
         </div>
 
-        {/* Task Side Panel */}
+        {/* Task & Activity Side Panel */}
         <TaskPanel
+          boardId={boardId}
+          socket={socket}
+          members={board?.members || []}
           tasks={tasks}
           loading={tasksLoading}
           error={tasksError}
@@ -229,6 +250,7 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
           onAddTask={addTask}
           onUpdateTask={updateTask}
           onDeleteTask={deleteTask}
+          onOpenKanban={() => setIsKanbanOpen(true)}
           isOpen={isTasksOpen}
           onClose={() => setIsTasksOpen(false)}
           readOnly={!canEdit}
@@ -240,12 +262,58 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
         isOpen={isShareOpen}
         onClose={() => setIsShareOpen(false)}
         isOwner={role === 'OWNER'}
+        onMembersChanged={setBoardMembers}
+      />
+
+      <KanbanBoardModal
+        isOpen={isKanbanOpen}
+        onClose={() => setIsKanbanOpen(false)}
+        tasks={tasks}
+        members={board?.members || []}
+        onUpdateTask={updateTask}
+        onAddTask={addTask}
+        onDeleteTask={deleteTask}
+        readOnly={!canEdit}
       />
 
       <AISummaryModal
         boardId={boardId}
         isOpen={isAISummaryOpen}
         onClose={() => setIsAISummaryOpen(false)}
+      />
+
+      <AIGroupNotesModal
+        boardId={boardId}
+        notes={notes}
+        isOpen={isAIGroupingOpen}
+        onClose={() => setIsAIGroupingOpen(false)}
+      />
+
+      <AIGenerateTasksModal
+        boardId={boardId}
+        notes={notes}
+        shapes={shapes}
+        tasks={tasks}
+        readOnly={!canEdit}
+        onAddTask={addTask}
+        isOpen={isAITasksOpen}
+        onClose={() => setIsAITasksOpen(false)}
+      />
+
+      <AIDiagramModal
+        boardId={boardId}
+        readOnly={!canEdit}
+        onInsertShapes={addShapesBatch}
+        isOpen={isAIDiagramOpen}
+        onClose={() => setIsAIDiagramOpen(false)}
+      />
+
+      <AIBrainstormModal
+        boardId={boardId}
+        readOnly={!canEdit}
+        onAddNote={addNote}
+        isOpen={isAIBrainstormOpen}
+        onClose={() => setIsAIBrainstormOpen(false)}
       />
     </div>
   );

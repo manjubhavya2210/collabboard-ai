@@ -83,6 +83,73 @@ class BoardStateStore {
     return Array.from(byUser.values());
   }
 
+  /**
+   * Updates cached role for all active socket sessions of a user on a board
+   * and returns matching socket IDs plus updated presence list.
+   */
+  updateMemberRole(boardId, userId, role) {
+    const entry = this.boards.get(boardId);
+    if (!entry) {
+      return { socketIds: [], users: [] };
+    }
+
+    const socketIds = [];
+    for (const [socketId, userInfo] of entry.users.entries()) {
+      if (userInfo.id === userId) {
+        entry.users.set(socketId, { ...userInfo, role });
+        socketIds.push(socketId);
+      }
+    }
+
+    return {
+      socketIds,
+      users: this.getPresenceList(boardId)
+    };
+  }
+
+  /**
+   * Updates cached display name for a user across all loaded active boards.
+   * Returns boardIds whose presence lists changed.
+   */
+  updateUserDisplayName(userId, name) {
+    const updatedBoards = [];
+    for (const [boardId, entry] of this.boards.entries()) {
+      let touched = false;
+      for (const [socketId, userInfo] of entry.users.entries()) {
+        if (userInfo.id === userId) {
+          entry.users.set(socketId, { ...userInfo, name });
+          touched = true;
+        }
+      }
+      if (touched) {
+        updatedBoards.push({
+          boardId,
+          users: this.getPresenceList(boardId)
+        });
+      }
+    }
+    return updatedBoards;
+  }
+
+  /**
+   * Clears pending timers and evicts a deleted board from in-memory cache
+   * so background flushes do not attempt to persist to deleted DB records.
+   */
+  evictBoard(boardId) {
+    const entry = this.boards.get(boardId);
+    if (!entry) return;
+    if (entry.debounceTimer) {
+      clearTimeout(entry.debounceTimer);
+      entry.debounceTimer = null;
+    }
+    if (entry.retryTimer) {
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+    }
+    entry.users.clear();
+    this.boards.delete(boardId);
+  }
+
   applyBoardOperation(boardId, op) {
     const entry = this.boards.get(boardId);
     if (!entry) {

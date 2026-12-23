@@ -14,7 +14,11 @@ async function getAllBoards(userId) {
       }
     },
     include: {
-      tasks: true,
+      tasks: {
+        include: {
+          assignee: { select: safeUserSelect }
+        }
+      },
       members: {
         include: {
           user: { select: safeUserSelect }
@@ -48,7 +52,11 @@ async function getSharedBoards(userId) {
       }
     },
     include: {
-      tasks: true,
+      tasks: {
+        include: {
+          assignee: { select: safeUserSelect }
+        }
+      },
       members: {
         include: {
           user: { select: safeUserSelect }
@@ -75,7 +83,11 @@ async function getBoardById(id, userId) {
   const board = await prisma.board.findUnique({
     where: { id },
     include: {
-      tasks: true,
+      tasks: {
+        include: {
+          assignee: { select: safeUserSelect }
+        }
+      },
       members: {
         include: {
           user: { select: safeUserSelect }
@@ -130,7 +142,11 @@ async function createBoard(userId, { name, data }) {
       }
     },
     include: {
-      tasks: true,
+      tasks: {
+        include: {
+          assignee: { select: safeUserSelect }
+        }
+      },
       members: {
         include: {
           user: { select: safeUserSelect }
@@ -253,8 +269,16 @@ async function removeBoardMember(boardId, targetUserId) {
     throw err;
   }
 
+  await prisma.task.updateMany({
+    where: { boardId, assigneeId: targetUserId },
+    data: { assigneeId: null }
+  });
+
   return prisma.boardMember.delete({
-    where: { id: member.id }
+    where: { id: member.id },
+    include: {
+      user: { select: safeUserSelect }
+    }
   });
 }
 

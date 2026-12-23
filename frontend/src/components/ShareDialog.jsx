@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../utils/api';
 
-export default function ShareDialog({ boardId, isOpen, onClose, isOwner = false }) {
+export default function ShareDialog({ boardId, isOpen, onClose, isOwner = false, onMembersChanged }) {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -20,6 +20,7 @@ export default function ShareDialog({ boardId, isOpen, onClose, isOwner = false 
         throw new Error(data.error || 'Failed to load board members.');
       }
       setMembers(data);
+      if (onMembersChanged) onMembersChanged(data);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -56,7 +57,11 @@ export default function ShareDialog({ boardId, isOpen, onClose, isOwner = false 
       if (!res.ok) {
         throw new Error(data.error || 'Failed to invite member.');
       }
-      setMembers((prev) => [...prev, data]);
+      setMembers((prev) => {
+        const next = [...prev, data];
+        if (onMembersChanged) onMembersChanged(next);
+        return next;
+      });
       setInviteEmail('');
     } catch (err) {
       setError(err.message);
@@ -76,9 +81,11 @@ export default function ShareDialog({ boardId, isOpen, onClose, isOwner = false 
       if (!res.ok) {
         throw new Error(data.error || 'Failed to update role.');
       }
-      setMembers((prev) =>
-        prev.map((m) => (m.userId === userId ? { ...m, role: data.role } : m))
-      );
+      setMembers((prev) => {
+        const next = prev.map((m) => (m.userId === userId ? { ...m, role: data.role } : m));
+        if (onMembersChanged) onMembersChanged(next);
+        return next;
+      });
     } catch (err) {
       setError(err.message);
     }
@@ -94,7 +101,11 @@ export default function ShareDialog({ boardId, isOpen, onClose, isOwner = false 
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Failed to remove member.');
       }
-      setMembers((prev) => prev.filter((m) => m.userId !== userId));
+      setMembers((prev) => {
+        const next = prev.filter((m) => m.userId !== userId);
+        if (onMembersChanged) onMembersChanged(next);
+        return next;
+      });
     } catch (err) {
       setError(err.message);
     }

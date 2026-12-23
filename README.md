@@ -4,7 +4,7 @@
 
 CollabBoard AI is a full-stack web application that gives teams a shared space to organize ideas and work together. Users can create whiteboards, draw diagrams, add sticky notes, manage tasks, and see changes made by other collaborators in real time.
 
-Version 2 introduced user authentication, board sharing, role-based permissions, and real-time collaboration. **Version 3.1** adds AI-powered board summarization using the official Google Gen AI SDK (`@google/genai`) and Gemini Free Tier models.
+Version 2 introduced user authentication, board sharing, role-based permissions, and real-time collaboration. **Version 3** added Google Gemini Free Tier AI workflows (`@google/genai` — Summary, Sticky-Note Grouping, Task Generation, Natural-Language Diagrams, and Brainstorming Assistant) plus My Profile & Account Management and the SaaS Workspace UI. **Version 4.0 (Final Edition)** upgrades CollabBoard AI into a complete collaborative project workspace with real-time notifications, persistent board activity tracking, starter board templates, advanced task management (assignees, due dates, overdue flags, search/filters, and drag-and-drop Kanban board), and a live database-backed analytics dashboard.
 
 ## Features
 
@@ -20,12 +20,28 @@ Version 2 introduced user authentication, board sharing, role-based permissions,
 - Choose different colors to organize ideas.
 - See changes made by other collaborators without refreshing the page.
 
-### Task Management
-- Create, update, and delete tasks.
-- Set priorities: `LOW`, `MEDIUM`, and `HIGH`.
-- Track progress using `TODO`, `IN_PROGRESS`, and `DONE` statuses.
-- Filter tasks and view task counts.
-- Keep task updates synchronized across collaborators.
+### Task Management & Kanban Board (V4.0)
+- Create, update, and delete tasks with statuses (`TODO`, `IN_PROGRESS`, `DONE`) and priorities (`LOW`, `MEDIUM`, `HIGH`).
+- Assign tasks strictly to valid board members (`assigneeId`), attach due dates (`dueDate`), and automatically highlight overdue open tasks.
+- Switch seamlessly between the task sidebar and a full drag-and-drop **Kanban Board** (`To Do`, `In Progress`, `Done`) with completion percentage tracking.
+- Search tasks by title, filter by status/priority/assignee, and sort by newest, due date, or priority.
+- Keep task updates synchronized in real time across collaborators via Socket.io.
+
+### Smart Notifications & `@mentions` (V4.0)
+- Persistent notifications stored in SQLite and delivered instantaneously via Socket.io (`notification:new`).
+- Automatically notifies users on board sharing (`BOARD_SHARED`), role updates (`ROLE_CHANGED`), task assignment (`TASK_ASSIGNED`), assigned task edits (`TASK_UPDATED`), and `@name`/`@email` mentions in tasks or sticky notes (`MENTION`).
+- Header notification bell with live unread badge, All/Unread filter tabs, single/bulk mark-as-read actions, deduplication, and click-through board navigation.
+
+### Persistent Board Activity Tracking (V4.0)
+- Chronological per-board timeline recording board creation, sharing/role updates, sticky-note edits, drawing insertions, AI content insertions, and task lifecycle changes.
+- Accessible directly inside the **Activity** tab of the whiteboard sidebar with member-only RBAC, pagination (`limit`/`offset`), and live `board:activity` streaming.
+
+### Board Templates (V4.0)
+- Launch ready-made workspaces with pre-populated canvas diagrams, sticky notes, and starter tasks across 6 categories: **Project Planning**, **Software Development**, **Agile Sprint Planning**, **Brainstorming**, **Study Planner**, and **Personal Task Management**.
+- Includes live template preview and editable board naming while leaving blank-board creation and existing boards untouched.
+
+### Workspace Analytics Dashboard (V4.0)
+- Live SQLite metrics strictly scoped to the authenticated user's authorized boards: Total Boards (owned/shared), Total Tasks, Completed, Pending, Overdue, Completion Percentage, 7-day Activity Over Time chart, Per-Board Activity stats, and Member Contributions.
 
 ### Authentication and Board Sharing
 - Register and log in securely.
@@ -51,17 +67,50 @@ Permissions are checked on the backend as well as in the frontend, so restricted
 - Duplicate operations are prevented, and supported concurrent updates use timestamp-based conflict resolution.
 - Task changes are broadcast to other collaborators.
 
-### Account Management
-- Simple account menu displaying the logged-in user's name.
-- Logout clears the authentication session and disconnects the active collaboration socket.
-- Login and registration forms include show/hide password controls.
-- Registration validates names, email addresses, and passwords.
+### Account Management & My Profile (V3.5)
+- Initials avatar dropdown menu displaying only the logged-in user's name, **Account Settings** (`/profile`), and **Log Out** (without exposing email addresses inside the dropdown).
+- Dedicated **My Profile & Account** page (`/profile`) to update your display name, view your read-only registered email, change your password (requiring current password verification), and permanently delete your account (`DELETE` + password confirmation).
+- Changing your password increments `User.tokenVersion` so older JWT sessions and active Socket.io connections are invalidated immediately while refreshing the current browser session.
+- Account deletion executes transactionally in Prisma, disconnecting active Socket.io sessions and cleaning up owned boards, tasks, and memberships.
+- Login and registration forms include show/hide password controls and consistent frontend/backend validation.
 
 ### AI Board Summarization (V3.1)
 - Analyze real board content: board name, canvas shapes, sticky notes, and database tasks (including `TODO`, `IN_PROGRESS`, `DONE` statuses and `LOW`, `MEDIUM`, `HIGH` priorities).
-- Accessible from the **✨ AI Summary** button in the whiteboard header for `OWNER`, `EDITOR`, and `VIEWER` roles.
+- Accessible from the **✨ AI Assistant ▾** dropdown (**✨ AI Summary**) in the whiteboard header for `OWNER`, `EDITOR`, and `VIEWER` roles.
 - Produces a structured overview with `summary`, `keyIdeas`, `completedTasks`, `pendingTasks`, and `suggestedNextSteps`.
 - Supports one-click regeneration, loading indicators, and clear error states when the API is unconfigured or unavailable.
+
+### AI Sticky-Note Grouping (V3.2)
+- Analyzes non-blank sticky notes on the current board (including live Socket.io edits) and suggests thematic groups with a group name, short description, and matching notes.
+- Accessible from the **✨ AI Assistant ▾** dropdown (**🗂️ Group Sticky Notes**) in the whiteboard header for `OWNER`, `EDITOR`, and `VIEWER` roles.
+- **Suggestion-only behavior:** Generating groups never moves, edits, deletes, persists, or broadcasts board sticky notes.
+- Places any ungrouped valid notes under **Ungrouped** so every non-blank sticky note is accounted for cleanly.
+- Detects edits or deletions made to sticky notes while results are open and prompts the user to regenerate stale suggestions.
+
+#### Example Grouping Input and Output
+- **Notes on board:** `"Improve login security"`, `"Add password reset"`, `"Implement two-factor authentication"`, `"Design dashboard"`, `"Improve dashboard navigation"`, `"Add dashboard analytics"`, `"Buy snacks"`.
+- **Suggested groups:**
+  - *Authentication and Security*: `"Improve login security"`, `"Add password reset"`, `"Implement two-factor authentication"`
+  - *Dashboard Improvements*: `"Design dashboard"`, `"Improve dashboard navigation"`, `"Add dashboard analytics"`
+  - *Ungrouped*: `"Buy snacks"`
+
+### AI Task Generation (V3.3)
+- Generates actionable task suggestions (`title`, `priority`, `reason`) from board shapes, sticky notes, and existing tasks via **✅ Generate Tasks** inside the **✨ AI Assistant ▾** header menu.
+- **Suggestion-only preview:** `OWNER`, `EDITOR`, and `VIEWER` can generate and review task suggestions without writing anything to SQLite automatically.
+- **Role-enforced saving:** `OWNER` and `EDITOR` can adjust priority and add individual tasks directly via the existing `POST /api/boards/:boardId/tasks` endpoint (with Socket.io `task:created` sync); `VIEWER` add controls remain disabled.
+- Deduplicates generated suggestions against existing board tasks and detects sticky-note or drawing changes while suggestions are open.
+
+### Natural-Language Diagram Generation (V3.4)
+- Converts plain-English prompts into Flowchart or Architecture diagrams with Horizontal or Vertical layouts via the **✨ AI Assistant ▾** header menu.
+- Enforces diagram safety bounds (up to 12 nodes and 18 connections, validated endpoints, and safe canvas coordinates).
+- **Preview before insertion:** Renders a miniature `<canvas>` preview first without altering the board; users can edit their prompt or regenerate before clicking **Insert onto Board**.
+- **Atomic Undo & Live Collaboration:** For `OWNER` and `EDITOR`, inserting renders labeled rectangles, ellipses, and arrowed connectors natively on the canvas, syncs over Socket.io (`shape:add`), exports cleanly to PNG, and reverts as a single Undo/Redo batch (`VIEWER` can preview only).
+
+### AI Brainstorming Assistant & SaaS Workspace UI (V3.5)
+- Accessible from the unified **✨ AI Assistant ▾** dropdown menu inside the streamlined whiteboard header alongside Summary, Grouping, Task Generation, and Diagram Generation.
+- Generates categorized **Creative Ideas**, **Suggested Improvements**, and **Potential Solutions** based on live board content and an optional follow-up brainstorming prompt (`focusPrompt`).
+- Lets `OWNER` and `EDITOR` select useful suggestions with checkboxes and add them directly onto the whiteboard as color-coded sticky notes (synced via Socket.io `note:add`); `VIEWER` users can brainstorm and review ideas read-only.
+- **SaaS Dashboard & Whiteboard Redesign:** Modern Navy/Indigo/Blue/Teal palette with sticky navbar, hero stats strip, instant board search/filtering, uniform board cards, compact grouped toolbar, and responsive layouts.
 
 ---
 
@@ -288,10 +337,10 @@ Other protections include authenticated socket connections, board membership ver
 ### AI Security and Guardrails
 
 - **Server-only API key:** `GEMINI_API_KEY` is read exclusively in the backend and is never returned to the frontend or logged.
-- **Free-tier privacy notice:** The UI displays a clear privacy notice near the AI Summary button (and inside the modal) explaining that board content is sent to Google and may be used to improve Google products, advising users not to enter private or sensitive information.
-- **Membership & RBAC:** Only authenticated board members (`OWNER`, `EDITOR`, or `VIEWER`) can summarize a board; non-members receive `403 Forbidden`.
-- **Prompt injection protection:** User-authored board names, sticky notes, shapes, and task titles are wrapped inside explicit `<BOARD_DATA>` delimiters and treated strictly as untrusted data rather than model instructions.
-- **Payload bounds & rate limiting:** Board payloads sent to Gemini are bounded (capped shapes, sticky notes, tasks, and total serialized characters) and protected by both a per-user AI rate limiter (10 requests per 15-minute window) and an application-wide AI rate limiter (15 requests per 1-minute window). Both rate limiters use **in-memory storage**, meaning their counters reset on server restart and apply **only to a single server instance**.
+- **Free-tier privacy notice:** The UI displays a clear privacy notice near the AI buttons and inside the AI modals explaining that board content is sent to Google Gemini and free-tier content may be used to improve Google's products, advising users not to enter private or sensitive information.
+- **Membership & RBAC:** Only authenticated board members (`OWNER`, `EDITOR`, or `VIEWER`) can generate AI summaries, sticky-note grouping suggestions, task previews, or diagram previews; non-members receive `403 Forbidden`, and only `OWNER` / `EDITOR` can save generated tasks or insert diagrams onto the board.
+- **Prompt injection & response validation:** User-authored content is wrapped inside `<BOARD_DATA>` (V3.1, V3.3 & V3.5), `<STICKY_NOTES_DATA>` (V3.2), `<USER_DIAGRAM_PROMPT>` (V3.4), or `<BRAINSTORM_PROMPT>` (V3.5) delimiters and treated strictly as untrusted data. All returned sticky-note IDs, task enums/lengths, diagram nodes/edges/coordinates, and brainstorming titles/details are validated on the backend, and AI output is rendered strictly as plain text (or safely clipped canvas text).
+- **Payload bounds & rate limiting:** Board payloads sent to Gemini are bounded (capped at 50 non-blank sticky notes, 400 chars per note, and 12,000 serialized characters; V3.2 & V3.3 reject oversized requests instead of silently dropping notes). All V3 AI endpoints share a per-user AI rate limiter (10 requests per 15-minute window) and an application-wide AI rate limiter (15 requests per 1-minute window). Both rate limiters use **in-memory storage**, meaning their counters reset on server restart and apply **only to a single server instance**.
 - **Resilient error handling:** Missing `GEMINI_API_KEY` returns `503`, timeouts return `504`, invalid/empty board content returns `400`, and quota exhaustion / upstream overload returns user-friendly messages such as `"AI is busy. Please try again later."`.
 
 ---
@@ -307,7 +356,7 @@ cd backend
 npm test
 ```
 
-These tests cover authentication, API operations, board sharing, permissions, socket communication, operation handling, persistence behavior, and AI board summarization (`tests/aiSummary.test.js`, with `@google/genai` mocked so no external or paid API calls are made).
+These tests cover authentication, API operations, profile/account security (`tests/profileAccount.test.js`), V4.0 notifications/activity/templates/tasks/analytics (`tests/v4Features.test.js`), board sharing, permissions, socket communication, operation handling, persistence behavior, AI board summarization (`tests/aiSummary.test.js`), AI sticky-note grouping (`tests/aiGrouping.test.js`), AI task generation (`tests/aiTaskGeneration.test.js`), AI diagram generation (`tests/aiDiagram.test.js`), and AI brainstorming (`tests/aiBrainstorm.test.js`, with `@google/genai` mocked so no external or paid API calls are made).
 
 ### Frontend Tests
 
@@ -316,7 +365,7 @@ cd frontend
 npm test
 ```
 
-These tests cover authentication forms, user sessions, socket behavior, real-time updates, presence, cursors, viewer permissions, and the AI Summary modal (`AISummaryModal.test.jsx`).
+These tests cover authentication forms, user sessions, `/profile` account management (`ProfilePage.test.jsx`), V4.0 notifications/templates/analytics/Kanban/activity (`V4Features.test.jsx`), URL routing, dashboard search/cards (`BoardsPage.test.jsx`), socket behavior, real-time updates, presence, cursors, viewer permissions, and the AI modals (`AISummaryModal.test.jsx`, `AIGroupNotesModal.test.jsx`, `AIGenerateTasksModal.test.jsx`, `AIDiagramModal.test.jsx`, and `AIBrainstormModal.test.jsx`).
 
 ### Production Build
 
@@ -331,12 +380,12 @@ This generates the optimized production files in the `frontend/dist` directory.
 
 | Verification | Result |
 |---|---|
-| Backend test suites | 4 passed |
-| Backend tests | 34 passed |
-| Frontend test files | 16 passed |
-| Frontend tests | 49 passed |
+| Backend test suites | 10 passed |
+| Backend tests | 65 passed |
+| Frontend test files | 22 passed |
+| Frontend tests | 73 passed |
 | Production build | Successful |
-| Two-browser collaboration | Verified |
+| Two-browser collaboration | Verified (V2/V3 baseline) |
 
 ---
 
@@ -355,6 +404,15 @@ Authorization: Bearer <token>
 | POST | `/api/auth/register` | Public | Register a new user |
 | POST | `/api/auth/login` | Public | Log in |
 | GET | `/api/auth/me` | Authenticated | Get current user information |
+
+### User Profile & Account (V3.5)
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/api/users/me` | Authenticated | Get current user's profile (`id`, `name`, `email`, `createdAt`) |
+| PATCH | `/api/users/me` | Authenticated | Update display name (email remains read-only; emits live name update) |
+| PUT | `/api/users/me/password` | Authenticated | Change password with current password check; increments `tokenVersion` and revokes old sessions |
+| DELETE | `/api/users/me` | Authenticated | Permanently delete account (`password` + `DELETE` confirmation) and owned boards/tasks |
 
 ### Boards
 
@@ -376,7 +434,19 @@ Authorization: Bearer <token>
 | PUT | `/api/boards/:boardId/members/:userId` | OWNER | Change member role |
 | DELETE | `/api/boards/:boardId/members/:userId` | OWNER | Remove a member |
 
-### Tasks
+### Notifications, Templates, Analytics & Activity (V4.0)
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/api/notifications` | Authenticated | List current user's notifications (`limit`, `offset`, `unreadOnly`) and unread count |
+| PATCH | `/api/notifications/:notificationId/read` | Notification recipient | Mark a single notification as read |
+| PATCH | `/api/notifications/read-all` | Authenticated | Mark all unread notifications for the user as read |
+| GET | `/api/templates` | Authenticated | List all 6 ready-made board templates with preview data |
+| POST | `/api/boards/from-template` | Authenticated | Create an owned board pre-populated with template shapes, notes, and tasks |
+| GET | `/api/boards/:boardId/activity` | Board member | Fetch paginated chronological board activity (`limit`, `offset`) |
+| GET | `/api/analytics` | Authenticated | Fetch real database analytics scoped to user's authorized boards |
+
+### Tasks (with Assignees & Due Dates)
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
@@ -391,8 +461,12 @@ Authorization: Bearer <token>
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | POST | `/api/boards/:boardId/ai/summary` | OWNER, EDITOR, VIEWER | Generate a structured AI summary of the board and its tasks |
+| POST | `/api/boards/:boardId/ai/group-sticky-notes` | OWNER, EDITOR, VIEWER | Suggest thematic sticky-note groups without modifying the board |
+| POST | `/api/boards/:boardId/ai/generate-tasks` | OWNER, EDITOR, VIEWER | Generate deduplicated AI task suggestions for preview before saving |
+| POST | `/api/boards/:boardId/ai/generate-diagram` | OWNER, EDITOR, VIEWER | Generate a validated diagram preview (`rectangle`, `ellipse`, arrowed `line` shapes) from a natural-language prompt |
+| POST | `/api/boards/:boardId/ai/brainstorm` | OWNER, EDITOR, VIEWER | Brainstorm categorized ideas, improvements, and solutions with optional `focusPrompt` |
 
-Response format (`200 OK`):
+Summary response format (`200 OK`):
 
 ```json
 {
@@ -401,6 +475,78 @@ Response format (`200 OK`):
   "completedTasks": ["..."],
   "pendingTasks": ["..."],
   "suggestedNextSteps": ["..."]
+}
+```
+
+Sticky-note grouping response format (`200 OK`):
+
+```json
+{
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Authentication and Security",
+      "description": "Notes focused on login and account protection.",
+      "noteIds": ["note-1", "note-2", "note-3"]
+    }
+  ],
+  "ungroupedNoteIds": ["note-7"]
+}
+```
+
+Task generation response format (`200 OK`):
+
+```json
+{
+  "suggestedTasks": [
+    {
+      "title": "Implement password reset flow",
+      "priority": "HIGH",
+      "reason": "From sticky note on password reset email flow"
+    }
+  ]
+}
+```
+
+Diagram generation response format (`200 OK`):
+
+```json
+{
+  "title": "User Authentication Flow",
+  "style": "flowchart",
+  "layout": "horizontal",
+  "nodeCount": 3,
+  "edgeCount": 2,
+  "shapes": [
+    {
+      "id": "diag-...-n-1",
+      "type": "ellipse",
+      "cx": 168,
+      "cy": 117,
+      "rx": 88,
+      "ry": 37,
+      "color": "#2563eb",
+      "fillColor": "#eff6ff",
+      "strokeWidth": 2,
+      "label": "Client App"
+    }
+  ]
+}
+```
+
+Brainstorming assistant response format (`200 OK`):
+
+```json
+{
+  "ideas": [
+    { "title": "Interactive Onboarding Checklist", "detail": "Guide new users through 3 quick setup actions." }
+  ],
+  "improvements": [
+    { "title": "Consolidate Filters", "detail": "Reduce header clutter on mobile viewports." }
+  ],
+  "solutions": [
+    { "title": "Offline Draft Cache", "detail": "Queue local edits briefly before sync." }
+  ]
 }
 ```
 
@@ -432,9 +578,12 @@ board:<boardId>
 | `cursor:move` | Client ↔ Room | Share cursor position |
 | `board:persisted` | Server → Room | Confirm saved changes |
 | `board:persist_error` | Server → Room | Report persistence errors |
+| `board:role_updated` | Server → Affected User | Push live `EDITOR` ↔ `VIEWER` role updates |
 | `task:created` | Server → Room | Broadcast a new task |
 | `task:updated` | Server → Room | Broadcast task changes |
 | `task:deleted` | Server → Room | Broadcast task deletion |
+| `board:activity` | Server → Room | Stream persistent board activity records live |
+| `notification:new` | Server → User | Deliver real-time notification + updated unread count to `user:<id>` |
 
 Task changes are handled through REST APIs and broadcast by the server after successful database operations.
 
@@ -445,23 +594,15 @@ Task changes are handled through REST APIs and broadcast by the server after suc
 - Active collaboration state is maintained in server memory.
 - The current architecture is designed for a single backend instance.
 - Unexpected server termination may result in loss of changes that have not yet been saved.
-- Login and AI rate limiting currently use an in-memory store.
+- Login, account security, and AI rate limiting currently use an in-memory store.
 - The project has automated tests, but has not undergone comprehensive production load testing.
-- Additional AI features beyond board summarization (such as task extraction and diagram generation) are planned for future V3.x releases.
+- Real-time collaboration state and rate limiters target a single backend Node.js instance; multi-instance horizontal scaling (PostgreSQL, Redis Socket.io adapter) remains an architectural next step for multi-node cloud hosting.
 
 ---
 
-## Future Enhancements
+## Database Overview
 
-Some planned improvements for future versions include:
-
-- AI-powered task extraction from whiteboard content.
-- AI-assisted brainstorming and sticky-note organization.
-- Automatic note grouping.
-- Natural-language diagram generation.
-- PostgreSQL database support.
-- Redis-based real-time synchronization.
-- Docker-based deployment and CI/CD integration.
+SQLite with Prisma ORM persists 6 relational models: `User`, `Board`, `BoardMember` (with cascade delete + unique `(userId, boardId)`), `Task` (including `assigneeId` and `dueDate`), `Notification`, and `BoardActivity`.
 
 ---
 

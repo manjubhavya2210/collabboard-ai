@@ -154,10 +154,34 @@ describe('App URL routing & board refresh persistence', () => {
     expect(window.location.pathname).toBe('/boards/7');
     expect(screen.getByText(/Sprint Board/)).toBeInTheDocument();
 
-    // Logout resets URL to / and shows LoginPage
-    fireEvent.click(screen.getByRole('button', { name: /log out/i }));
+    // Logout via AccountMenu resets URL to / and shows LoginPage
+    fireEvent.click(screen.getByRole('button', { name: /account menu/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /log out/i }));
     await waitFor(() => {
       expect(screen.getByTestId('login-page')).toBeInTheDocument();
+    });
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('navigates to /profile via Account Settings and returns to / on Back to Boards', async () => {
+    setupAuthenticatedFetch(7, 'Sprint Board');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('boards-page')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /account menu/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /account settings/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('profile-page')).toBeInTheDocument();
+    });
+    expect(window.location.pathname).toBe('/profile');
+
+    fireEvent.click(screen.getByRole('button', { name: /back to boards/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('boards-page')).toBeInTheDocument();
     });
     expect(window.location.pathname).toBe('/');
   });

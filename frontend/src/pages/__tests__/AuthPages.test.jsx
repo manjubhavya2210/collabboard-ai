@@ -138,7 +138,7 @@ describe('Auth Pages Validation, Password Toggle & AccountMenu', () => {
     ).toMatch(/3–30/);
   });
 
-  it('AccountMenu displays only the user name and a Log Out button', async () => {
+  it('AccountMenu displays only the user name, dropdown Account Settings, and Log Out without exposing email', async () => {
     setAuthToken('jwt-123');
     vi.stubGlobal(
       'fetch',
@@ -151,9 +151,11 @@ describe('Auth Pages Validation, Password Toggle & AccountMenu', () => {
       }))
     );
 
+    const onOpenProfile = vi.fn();
+
     render(
       <AuthProvider>
-        <AccountMenu />
+        <AccountMenu onOpenProfile={onOpenProfile} />
       </AuthProvider>
     );
 
@@ -163,6 +165,14 @@ describe('Auth Pages Validation, Password Toggle & AccountMenu', () => {
 
     expect(screen.getByTestId('account-name')).toHaveTextContent('Alice Smith');
     expect(screen.getByTestId('account-menu')).not.toHaveTextContent('alice.secret@example.com');
-    expect(screen.getByRole('button', { name: /log out/i })).toBeInTheDocument();
+
+    // Open dropdown to reveal Account Settings & Log Out
+    fireEvent.click(screen.getByRole('button', { name: /account menu/i }));
+    expect(screen.getByTestId('account-menu')).not.toHaveTextContent('alice.secret@example.com');
+    expect(screen.getByRole('menuitem', { name: /account settings/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /log out/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('menuitem', { name: /account settings/i }));
+    expect(onOpenProfile).toHaveBeenCalledTimes(1);
   });
 });
