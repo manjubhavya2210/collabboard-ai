@@ -1,324 +1,436 @@
 # CollabBoard AI
 
-**CollabBoard AI** is a real-time collaborative digital whiteboard and task workspace built with React, HTML5 Canvas, Node.js, Express, Socket.io, Prisma, and SQLite.
+**A collaborative workspace for visual planning, brainstorming, and task management.**
 
-Now in **Version 2**, it supports multi-user JWT authentication, role-based board sharing (`OWNER`, `EDITOR`, `VIEWER`), live operation-based canvas and sticky-note collaboration, live cursors, presence indicators, and real-time task synchronization.
+CollabBoard AI is a full-stack web application that gives teams a shared space to organize ideas and work together. Users can create whiteboards, draw diagrams, add sticky notes, manage tasks, and see changes made by other collaborators in real time.
 
----
+Version 2 introduces user authentication, board sharing, role-based permissions, and real-time collaboration, making it possible for multiple users to work together on the same board.
 
-## Table of Contents
+## Features
 
-- [Features (Version 1 & Version 2)](#features-version-1--version-2)
-- [Tech Stack](#tech-stack)
-- [Architecture](#architecture)
-  - [System Architecture Diagram](#system-architecture-diagram)
-  - [Authentication & Authorization Flow](#authentication--authorization-flow)
-  - [Folder Structure](#folder-structure)
-  - [Single-Server Limitation & Persistence Design](#single-server-limitation--persistence-design)
-- [Setup & Run Steps](#setup--run-steps)
-- [Demoing Real-Time Collaboration with Two Browsers](#demoing-real-time-collaboration-with-two-browsers)
-- [How to Run Tests](#how-to-run-tests)
-- [REST API Reference](#rest-api-reference)
-- [Socket.io Event Contract](#socketio-event-contract)
-- [Roadmap](#roadmap)
+### Interactive Whiteboard
+- Draw using freehand, line, rectangle, ellipse, and eraser tools.
+- Customize drawing colors and stroke widths.
+- Move around and resize the canvas with responsive, high-resolution rendering.
+- Undo and redo drawing actions.
+- Export the whiteboard as a PNG image.
 
----
+### Sticky Notes
+- Create, edit, move, and delete sticky notes.
+- Choose different colors to organize ideas.
+- See changes made by other collaborators without refreshing the page.
 
-## Features (Version 1 & Version 2)
+### Task Management
+- Create, update, and delete tasks.
+- Set priorities: `LOW`, `MEDIUM`, and `HIGH`.
+- Track progress using `TODO`, `IN_PROGRESS`, and `DONE` statuses.
+- Filter tasks and view task counts.
+- Keep task updates synchronized across collaborators.
 
-### 🎨 Whiteboard & Canvas Engine
-- **Pure HTML5 Canvas 2D API**: Lightweight rendering with zero third-party drawing libraries.
-- **Drawing Tools**: Freehand pen, line, rectangle, ellipse, and eraser with single-click dot rendering.
-- **Styling Controls**: Preset palette swatches, custom HTML5 color picker, and 4-tier stroke widths (2px, 4px, 8px, 14px).
-- **High-DPI & Responsive Resizing**: `window.devicePixelRatio` scaling + `ResizeObserver` keep strokes crisp on resize.
-- **PNG Export**: Exports canvas strokes and sticky notes (with multi-line word wrapping) into a single high-resolution PNG via `canvas.toDataURL`.
+### Authentication and Board Sharing
+- Register and log in securely.
+- Passwords are protected using bcrypt hashing.
+- JWT-based authentication for protected resources.
+- Share boards with existing registered users.
+- Assign permissions based on three roles:
 
-### 📝 Sticky Notes & Task Side Panel
-- **Draggable Sticky Notes**: Create, drag to move, edit text inline, pick pastel colors, and delete. Stored alongside shapes in the board state.
-- **Task Management Sidebar**: Create, edit title inline, delete, update status (`TODO`, `IN_PROGRESS`, `DONE`) and priority (`LOW`, `MEDIUM`, `HIGH`), and filter by status with live counts.
+| Role | Permissions |
+|---|---|
+| OWNER | Manage the board, edit content, delete the board, and manage members. |
+| EDITOR | Create and modify drawings, notes, and tasks. |
+| VIEWER | View board content and receive live updates without making changes. |
 
-### 🔐 Authentication & Role-Based Board Sharing (Version 2)
-- **JWT Authentication**: Register and Login endpoints hashing passwords with `bcrypt` (cost 10) and issuing 7-day JWTs.
-- **Protected Frontend Routing**: In-memory + `localStorage` token storage, automatic `Authorization: Bearer` header injection, and automatic logout + redirect to Login on `401`.
-- **Legacy Board Preservation**: First registered user atomically inherits any unowned Version 1 boards as `OWNER` inside a Prisma transaction.
-- **Board Sharing & RBAC**:
-  - `OWNER`: Full control (edit canvas/tasks, rename, delete board, invite/update/remove members).
-  - `EDITOR`: Modify canvas, sticky notes, and tasks; cannot delete the board or manage memberships.
-  - `VIEWER`: Strictly read-only access (UI tools disabled; backend rejects write REST requests with `403` and rejects socket edits).
-- **Boards Dashboard**: Separates **My Boards** and **Shared with Me** with role badges and owner attribution.
+Permissions are checked on the backend as well as in the frontend, so restricted users cannot bypass access controls through direct API or socket requests.
 
-### ⚡ Real-Time Collaboration with Socket.io (Version 2)
-- **Authenticated Socket Handshake**: Every Socket.io connection verifies the JWT and checks live board membership on `board:join`.
-- **Operation-Based Sync & Echo Prevention**: Clients emit small operations (`shape:add`, `note:update`, etc.) stamped with unique `op.id` and `timestamp`; echoed operations are ignored and duplicate IDs are deduplicated on the server.
-- **Local-Only Undo/Redo**: Remote collaborators' edits update the canvas directly without entering your local `history.js` undo stack — undoing/redoing affects only your own actions.
-- **Last-Write-Wins (LWW) Conflict Resolution**: Concurrent updates to the same shape or sticky note resolve by operation `timestamp`, ignoring stale out-of-order updates.
-- **Live Presence & Cursors**: Shows online user avatars/names and throttled (~30ms) remote cursors with user name labels.
-- **Reconnection Sync**: Displays a `"Reconnecting..."` banner on disconnect and automatically re-joins and resyncs full board state on reconnect.
-- **Live Task Sync**: REST task mutations (`POST`/`PUT`/`DELETE`) broadcast server-authoritative `task:created`, `task:updated`, and `task:deleted` events to the room; client-emitted task events are blocked.
+### Real-Time Collaboration
+- Multiple users can work on the same board simultaneously.
+- Drawing and sticky-note changes appear across connected browsers.
+- Live cursors display collaborator names.
+- Online presence shows who is currently viewing a board.
+- Reconnection automatically restores the board session and synchronizes state.
+- Duplicate operations are prevented, and supported concurrent updates use timestamp-based conflict resolution.
+- Task changes are broadcast to other collaborators.
+
+### Account Management
+- Simple account menu displaying the logged-in user's name.
+- Logout clears the authentication session and disconnects the active collaboration socket.
+- Login and registration forms include show/hide password controls.
+- Registration validates names, email addresses, and passwords.
 
 ---
 
 ## Tech Stack
 
-| Layer | Technologies |
+| Category | Technologies |
 |---|---|
-| **Frontend** | React 18, Vite, Plain CSS, HTML5 Canvas API, `socket.io-client` |
-| **Frontend Testing** | Vitest, React Testing Library, `jsdom` |
-| **Backend** | Node.js, Express.js (CommonJS), Socket.io, Prisma ORM, SQLite, `bcrypt`, `jsonwebtoken` |
-| **Backend Testing** | Jest, Supertest, `socket.io-client`, Isolated Test SQLite Databases |
+| Frontend | React 18.3.1, Vite 6.4.6, CSS |
+| Backend | Node.js, Express 4.21.1 |
+| Database | SQLite |
+| ORM | Prisma 5.22.0 |
+| Real-Time Communication | Socket.io 4.8.4 |
+| Authentication | JWT, bcrypt |
+| Drawing | HTML5 Canvas API |
+| Backend Testing | Jest, Supertest |
+| Frontend Testing | Vitest, React Testing Library, jsdom |
 
 ---
 
-## Architecture
+## Application Architecture
 
-### System Architecture Diagram
+CollabBoard AI uses a client-server architecture. The frontend communicates with the backend through REST APIs for regular operations and Socket.io for real-time collaboration.
 
 ```mermaid
-flowchart LR
-    subgraph Clients["Browser Clients (React + Vite)"]
-        C1["User A (OWNER / EDITOR)"]
-        C2["User B (EDITOR / VIEWER)"]
-    end
-
-    subgraph Backend["Node.js Backend Server (Port 5000)"]
-        REST["Express REST API<br/>(/api/auth, /api/boards, /tasks)"]
-        IO["Socket.io Server<br/>(authMiddleware + board:&lt;id&gt; rooms)"]
-        STORE["In-Memory BoardStateStore<br/>(applyOperation + 2s Debounce + Write Lock)"]
-        SVC["Prisma Services<br/>(authService, boardService, taskService)"]
-    end
-
-    DB[("SQLite Database<br/>(User, Board, BoardMember, Task)")]
-
-    C1 -- "HTTP + Bearer JWT" --> REST
-    C2 -- "HTTP + Bearer JWT" --> REST
-    C1 <-- "WebSocket + JWT<br/>(ops, cursors, presence)" --> IO
-    C2 <-- "WebSocket + JWT<br/>(ops, cursors, presence)" --> IO
-
-    REST --> SVC
-    REST -- "task:created/updated/deleted" --> IO
-    IO --> STORE
-    STORE -- "Debounced / On-Leave / Shutdown" --> SVC
-    SVC --> DB
+flowchart TD
+    A["React Frontend"] --> B["Express REST API"]
+    A <-->|"Socket.io"| C["Socket.io Server"]
+    B --> D["Prisma ORM"]
+    C --> E["Board State Store"]
+    E --> D
+    D --> F[("SQLite Database")]
 ```
 
-### Authentication & Authorization Flow
+### How It Works
 
-```
-1. Register / Login (POST /api/auth/register or /api/auth/login)
-   └─> Server hashes/verifies password with bcrypt & returns 7-day JWT + safe user (no passwordHash).
-2. Frontend AuthContext & apiFetch
-   └─> Stores JWT in memory + localStorage; attaches `Authorization: Bearer <token>` to all REST requests.
-   └─> Any 401 response clears token and redirects to LoginPage.
-3. Socket.io Handshake & Room Join
-   └─> Client connects with `auth: { token, boardId }`.
-   └─> `socketAuthMiddleware` verifies JWT signature/expiry and attaches server-verified `socket.user`.
-   └─> On `board:join`, server checks `BoardMember` in SQLite; non-members are rejected.
-   └─> On every edit operation, server re-verifies role (`OWNER` or `EDITOR`); `VIEWER` edits are rejected.
-```
+1. **Frontend:** React handles the interface, whiteboard, sticky notes, tasks, and user sessions.
+2. **Backend:** Express manages API requests, authentication, validation, and access permissions.
+3. **Database:** Prisma handles communication with SQLite and stores users, boards, memberships, and tasks.
+4. **Real-time layer:** Socket.io manages board updates, cursor movements, online presence, and collaboration between users.
 
-### Folder Structure
+### Authentication and Access Control
 
-```
-collabboard-ai/
-├── README.md
-├── .gitignore
-├── backend/
-│   ├── .env.example                       # PORT, DATABASE_URL, JWT_SECRET, CORS_ORIGIN
-│   ├── package.json
-│   ├── prisma/
-│   │   ├── schema.prisma                  # User, Board, BoardMember, Task
-│   │   └── migrations/                    # Versioned SQLite migrations
-│   ├── scripts/
-│   │   └── simulate-collab.js             # Two-user Socket.io CLI verification script
-│   ├── src/
-│   │   ├── app.js                         # Express app, CORS allowlist, JSON limits, routes
-│   │   ├── server.js                      # HTTP + Socket.io server, JWT_SECRET check, graceful flush
-│   │   ├── prisma.js                      # Shared PrismaClient
-│   │   ├── controllers/                   # authController, boardController, taskController
-│   │   ├── middleware/                    # auth.js, validation.js, errorHandler.js
-│   │   ├── routes/                        # authRoutes.js, boardRoutes.js, taskRoutes.js
-│   │   ├── services/                      # authService.js, boardService.js, taskService.js
-│   │   └── socket/
-│   │       ├── index.js                   # Socket.io server setup & CORS
-│   │       ├── authMiddleware.js          # JWT handshake verification
-│   │       ├── applyOperation.js          # Pure state reducer, sanitizer & LWW resolver
-│   │       ├── boardStateStore.js         # Room cache, dedup, write mutex, retries, debounce
-│   │       └── handlers.js                # Room lifecycle, presence, ops, cursor & security guards
-│   └── tests/
-│       ├── api.test.js                    # REST, Auth, RBAC & Sharing tests
-│       ├── applyOperation.test.js         # Pure reducer, LWW & duplicate op tests
-│       └── socket.test.js                 # Socket.io auth, sync, cursor & persistence tests
-└── frontend/
-    ├── vite.config.js                     # /api and /socket.io WebSocket proxy + Vitest config
-    ├── package.json
-    └── src/
-        ├── App.jsx                        # Protected route gating & AuthProvider
-        ├── App.css                        # Plain CSS styling
-        ├── context/
-        │   └── AuthContext.jsx            # Token & user session state
-        ├── components/                    # Canvas, Toolbar, ColorPicker, StickyNote, TaskPanel,
-        │                                  # TaskItem, StatusBadge, Header, ShareDialog
-        ├── hooks/                         # useBoard, useBoardSocket, useTasks
-        ├── pages/                         # LoginPage, RegisterPage, BoardsPage, Whiteboard
-        └── utils/                         # api.js, socket.js, history.js, canvasRenderer.js, exportUtils.js
-```
-
-### Single-Server Limitation & Persistence Design
-- **In-Memory Synchronization**: Active board states, online presence maps, and operation deduplication sets live inside single-process memory (`BoardStateStore`). Scaling horizontally across multiple Node.js instances requires sticky sessions plus a shared pub/sub and state backend (e.g., `@socket.io/redis-adapter` + Redis).
-- **Debounced Persistence & Crash Behavior**: Edits persist to SQLite after a 2-second debounce, when the last user leaves a room, or on `SIGINT`/`SIGTERM` graceful shutdown. Writes are serialized per board via an in-flight write lock so older snapshots cannot overwrite newer edits, failed writes retry with exponential backoff, and `board:persisted` is emitted **only after** SQLite confirms the write. Ungraceful process kills (`SIGKILL`) inside the 2-second debounce window prior to `board:persisted` can lose unpersisted in-memory edits.
+1. Users register or log in through the authentication API.
+2. Passwords are hashed or verified using bcrypt.
+3. The backend issues a JWT after successful authentication.
+4. The frontend uses the token for protected API requests and socket connections.
+5. The backend verifies board membership before allowing users to access shared boards.
+6. Each write operation is checked against the user's role.
 
 ---
 
-## Setup & Run Steps
+## Project Structure
+
+```text
+collabboard-ai/
+│
+├── backend/
+│   ├── prisma/
+│   │   ├── schema.prisma
+│   │   └── migrations/
+│   ├── scripts/
+│   ├── src/
+│   │   ├── controllers/
+│   │   ├── middleware/
+│   │   ├── routes/
+│   │   ├── services/
+│   │   └── socket/
+│   └── tests/
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── context/
+│   │   ├── hooks/
+│   │   ├── pages/
+│   │   └── utils/
+│   └── vite.config.js
+│
+├── .gitignore
+└── README.md
+```
+
+---
+
+## Data Persistence and Scalability
+
+To support real-time collaboration, active board data is maintained in server memory while changes are saved to SQLite.
+
+The application includes:
+
+- Automatic database updates after a two-second debounce.
+- Persistence when the last user leaves a board.
+- Database flushing during graceful server shutdown.
+- Serialized writes to prevent older board states from overwriting newer ones.
+- Retry handling for failed database writes.
+
+**Current limitation:** The synchronization system is designed for a single backend instance. If the server stops unexpectedly before pending changes are saved, those in-memory changes may be lost.
+
+Supporting multiple backend instances would require shared state and communication, such as Redis and the Socket.io Redis adapter.
+
+---
+
+## Getting Started
 
 ### Prerequisites
-- **Node.js** v18+
-- **npm**
 
-### 1. Backend Setup
+- Node.js 18 or later
+- npm
+- Git
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/manjubhavya2210/collabboard-ai.git
+cd collabboard-ai
+```
+
+### 2. Set up the backend
+
 ```bash
 cd backend
-cp .env.example .env          # PowerShell: Copy-Item .env.example .env
 npm install
+```
+
+Create a `.env` file from the example:
+
+**PowerShell:**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Add the following configuration to `backend/.env`:
+
+```env
+PORT=5000
+DATABASE_URL="file:./dev.db"
+JWT_SECRET="your-strong-secret"
+CORS_ORIGIN="http://localhost:3000"
+```
+
+Replace the JWT secret with a strong, private value. Do not commit your `.env` file.
+
+Initialize the database:
+
+```bash
 npx prisma migrate dev
-npm run dev                   # Starts HTTP + Socket.io server on http://localhost:5000
 ```
-> **Note:** Set a strong `JWT_SECRET` (at least 16 characters) in `backend/.env`. Never commit `.env`.
 
-### 2. Frontend Setup
+Start the backend:
+
+```bash
+npm run dev
+```
+
+Backend URL: `http://localhost:5000`
+
+### 3. Set up the frontend
+
+Open a second terminal:
+
 ```bash
 cd frontend
 npm install
-npm run dev                   # Starts Vite dev server on http://localhost:3000
+npm run dev
 ```
-Open **`http://localhost:3000`** in your browser.
+
+Frontend URL: `http://localhost:3000`
+
+Open the frontend URL in your browser to use the application.
 
 ---
 
-## Demoing Real-Time Collaboration with Two Browsers
+## Trying Real-Time Collaboration
 
-1. Start both the backend (`cd backend && npm run dev`) and frontend (`cd frontend && npm run dev`).
-2. **Browser 1 (e.g., Chrome normal window)** at `http://localhost:3000`:
-   - Click **Create one** to register **Alice** (`alice@demo.com`).
-   - Create a board (e.g., `"Design Sprint"`). You are automatically its `OWNER`.
-3. **Browser 2 (e.g., Chrome Incognito window or Firefox)** at `http://localhost:3000`:
-   - Register **Bob** (`bob@demo.com`). Bob's dashboard shows zero boards initially.
-4. **Share the Board from Browser 1**:
-   - Inside Alice's board, click **`👥 Share`** in the header.
-   - Enter `bob@demo.com`, choose **`EDITOR`** (or **`VIEWER`** to test read-only mode), and click **`Invite`**.
-5. **Collaborate in Real Time**:
-   - In Browser 2, click **`🔄 Refresh`** on Bob's dashboard and open the board under **Shared with Me**.
-   - Draw shapes, add/drag/edit sticky notes, move your mouse cursor, and create/update tasks — both browsers synchronize immediately, show online user badges, and reflect live cursors.
-   - Test **Local-Only Undo**: Draw a shape as Alice, draw a shape as Bob, then press `Ctrl+Z` in Alice's window — Alice's shape disappears without affecting Bob's shape.
-   - Test **VIEWER Mode**: Change Bob's role to `VIEWER` in Alice's Share dialog and reload Bob's board — Bob's drawing tools, note editing, and task controls are disabled while still receiving Alice's live updates.
+You can test collaboration using two browser sessions.
+
+1. Start the backend and frontend.
+2. Open the application in a normal browser window.
+3. Register the first user and create a board. This user becomes the OWNER.
+4. Open another browser or an incognito window.
+5. Register a second user.
+6. From the owner's board, open the Share dialog.
+7. Invite the second user using their registered email address.
+8. Assign the EDITOR or VIEWER role.
+9. Open the shared board from the second user's dashboard.
+
+Try drawing shapes, editing sticky notes, moving cursors, and updating tasks. Changes should appear in both browser sessions.
+
+You can also test VIEWER access to confirm that users with this role can see live updates but cannot modify the board.
 
 ---
 
-## How to Run Tests
+## Authentication and Security
 
-### Backend Tests (Jest, Supertest & `socket.io-client`)
+The application includes validation and access controls at both the frontend and backend levels.
+
+### Registration Validation
+
+| Field | Requirements |
+|---|---|
+| Name | 3–30 characters; letters, spaces, hyphens, and apostrophes |
+| Email | Valid email format, normalized to lowercase |
+| Password | 8–64 characters, with at least one letter and one number |
+| Confirm Password | Must match the password |
+
+Duplicate email addresses are rejected.
+
+### Login Protection
+
+- Password verification using bcrypt.
+- JWT authentication.
+- Generic invalid-credentials responses.
+- Login rate limiting of 15 attempts per 15-minute window per IP address.
+- HTTP `429` responses when the rate limit is exceeded.
+
+The current rate limiter uses in-memory storage. Its counters reset when the backend restarts and are not shared across multiple server instances.
+
+Other protections include authenticated socket connections, board membership verification, role-based write permissions, and protected API routes.
+
+---
+
+## Testing
+
+Automated tests are included for both the backend and frontend.
+
+### Backend Tests
+
 ```bash
 cd backend
 npm test
 ```
-Runs 3 test suites against isolated SQLite test databases:
-- `tests/api.test.js`: Auth, JWT expiry, RBAC, board sharing, and REST CRUD.
-- `tests/applyOperation.test.js`: Pure reducer operations, invalid op handling, LWW conflict resolution, and duplicate ID checks.
-- `tests/socket.test.js`: Socket JWT handshake, `OWNER`/`EDITOR`/`VIEWER` enforcement, live sync, cursor spoofing guard, reconnection sync, and DB retries.
 
-### Two-User Socket Simulation Script
-```bash
-cd backend
-node scripts/simulate-collab.js
-```
+These tests cover authentication, API operations, board sharing, permissions, socket communication, operation handling, and persistence behavior.
 
-### Frontend Tests (Vitest & React Testing Library)
+### Frontend Tests
+
 ```bash
 cd frontend
 npm test
 ```
 
-### Frontend Production Build
+These tests cover authentication forms, user sessions, socket behavior, real-time updates, presence, cursors, and viewer permissions.
+
+### Production Build
+
 ```bash
 cd frontend
 npm run build
 ```
 
+This generates the optimized production files in the `frontend/dist` directory.
+
+### Latest Verified Results
+
+| Verification | Result |
+|---|---|
+| Backend test suites | 3 passed |
+| Backend tests | 27 passed |
+| Frontend test files | 15 passed |
+| Frontend tests | 46 passed |
+| Production build | Successful |
+| Two-browser collaboration | Verified |
+
 ---
 
 ## REST API Reference
 
-All `/api/boards` and `/api/boards/:boardId/tasks` routes require `Authorization: Bearer <token>`.
+Protected endpoints require a valid JWT:
 
-### Auth (`/api/auth`)
+```http
+Authorization: Bearer <token>
+```
 
-| Method | Endpoint | Access | Description |
-|---|---|---|---|
-| `POST` | `/api/auth/register` | Public | Register user (`name`, `email`, `password`), issue 7d JWT; first user inherits legacy boards |
-| `POST` | `/api/auth/login` | Public | Authenticate user (`email`, `password`), issue 7d JWT |
-| `GET` | `/api/auth/me` | Authenticated | Return current user profile (without `passwordHash`) |
-
-### Boards & Sharing (`/api/boards`)
+### Authentication
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/boards` | Authenticated | List all boards the user is a member of |
-| `GET` | `/api/boards/shared` | Authenticated | List boards shared with the user (`EDITOR` / `VIEWER`) |
-| `POST` | `/api/boards` | Authenticated | Create a new board (creator becomes `OWNER`) |
-| `GET` | `/api/boards/:boardId` | `OWNER`, `EDITOR`, `VIEWER` | Get board details, canvas data, tasks, and members |
-| `PUT` | `/api/boards/:boardId` | `OWNER`, `EDITOR` | Update board `name` or serialized `data` |
-| `DELETE` | `/api/boards/:boardId` | `OWNER` | Delete board and cascade delete tasks/members |
-| `GET` | `/api/boards/:boardId/members` | `OWNER`, `EDITOR`, `VIEWER` | List board members |
-| `POST` | `/api/boards/:boardId/members` | `OWNER` | Invite existing user by `email` with `EDITOR` or `VIEWER` role |
-| `PUT` | `/api/boards/:boardId/members/:userId` | `OWNER` | Update member role (`EDITOR` / `VIEWER`) |
-| `DELETE` | `/api/boards/:boardId/members/:userId` | `OWNER` | Remove member by `userId` |
+| POST | `/api/auth/register` | Public | Register a new user |
+| POST | `/api/auth/login` | Public | Log in |
+| GET | `/api/auth/me` | Authenticated | Get current user information |
 
-### Tasks (`/api/boards/:boardId/tasks`)
+### Boards
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/boards/:boardId/tasks` | `OWNER`, `EDITOR`, `VIEWER` | List all tasks on the board |
-| `POST` | `/api/boards/:boardId/tasks` | `OWNER`, `EDITOR` | Create task and emit `task:created` to room |
-| `GET` | `/api/boards/:boardId/tasks/:taskId` | `OWNER`, `EDITOR`, `VIEWER` | Get specific task |
-| `PUT` | `/api/boards/:boardId/tasks/:taskId` | `OWNER`, `EDITOR` | Update task and emit `task:updated` to room |
-| `DELETE` | `/api/boards/:boardId/tasks/:taskId` | `OWNER`, `EDITOR` | Delete task and emit `task:deleted` to room |
+| GET | `/api/boards` | Authenticated | List accessible boards |
+| GET | `/api/boards/shared` | Authenticated | List shared boards |
+| POST | `/api/boards` | Authenticated | Create a board |
+| GET | `/api/boards/:boardId` | Board member | Get board details |
+| PUT | `/api/boards/:boardId` | OWNER, EDITOR | Update board |
+| DELETE | `/api/boards/:boardId` | OWNER | Delete board |
+
+### Board Members
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/api/boards/:boardId/members` | Board member | List members |
+| POST | `/api/boards/:boardId/members` | OWNER | Invite a member |
+| PUT | `/api/boards/:boardId/members/:userId` | OWNER | Change member role |
+| DELETE | `/api/boards/:boardId/members/:userId` | OWNER | Remove a member |
+
+### Tasks
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| GET | `/api/boards/:boardId/tasks` | Board member | List tasks |
+| POST | `/api/boards/:boardId/tasks` | OWNER, EDITOR | Create a task |
+| GET | `/api/boards/:boardId/tasks/:taskId` | Board member | Get a task |
+| PUT | `/api/boards/:boardId/tasks/:taskId` | OWNER, EDITOR | Update a task |
+| DELETE | `/api/boards/:boardId/tasks/:taskId` | OWNER, EDITOR | Delete a task |
 
 ---
 
-## Socket.io Event Contract
+## Socket.io Events
 
-Connect with JWT in `handshake.auth.token` (or `Authorization: Bearer <token>`). Rooms follow `board:<id>`.
+Socket.io handles real-time communication between users connected to the same board.
 
-| Event | Direction | Required Role | Payload | Behavior |
-|---|---|---|---|---|
-| `board:join` | Client $\rightarrow$ Server | Member (`OWNER`/`EDITOR`/`VIEWER`) | `{ boardId }` | Verifies membership, joins `board:<id>`, returns/emits full `board:state` & broadcasts `presence:update`. |
-| `board:leave` | Client $\rightarrow$ Server | Member | `{ boardId }` | Leaves room, updates `presence:update`, flushes DB if last user leaves. |
-| `board:state` | Server $\rightarrow$ Client | — | `{ boardId, role, state, revision, users }` | Full in-memory board state sent on join or reconnect. |
-| `presence:update` | Server $\rightarrow$ Room | — | `{ boardId, users }` | Deduplicated list of online members (`id`, `name`, `email`, `role`). |
-| `shape:add` | Client $\leftrightarrow$ Room | `OWNER`, `EDITOR` | `{ id, boardId, timestamp, shape }` | Adds shape (`pen`, `line`, `rectangle`, `ellipse`, `eraser`). |
-| `shape:update` | Client $\leftrightarrow$ Room | `OWNER`, `EDITOR` | `{ id, boardId, timestamp, shapeId, updates }` | Updates shape fields (LWW by `timestamp`). |
-| `shape:remove` | Client $\leftrightarrow$ Room | `OWNER`, `EDITOR` | `{ id, boardId, timestamp, shapeId }` | Deletes shape by `shapeId`. |
-| `note:add` | Client $\leftrightarrow$ Room | `OWNER`, `EDITOR` | `{ id, boardId, timestamp, note }` | Adds sticky note. |
-| `note:update` | Client $\leftrightarrow$ Room | `OWNER`, `EDITOR` | `{ id, boardId, timestamp, noteId, updates }` | Updates note text, color, or coordinates (LWW by `timestamp`). |
-| `note:remove` | Client $\leftrightarrow$ Room | `OWNER`, `EDITOR` | `{ id, boardId, timestamp, noteId }` | Deletes sticky note by `noteId`. |
-| `board:clear` | Client $\leftrightarrow$ Room | `OWNER`, `EDITOR` | `{ id, boardId, timestamp }` | Clears all shapes while preserving sticky notes. |
-| `cursor:move` | Client $\leftrightarrow$ Room | Member | `{ boardId, x, y }` | Ephemeral cursor broadcast; server stamps verified `userId` & `name`. |
-| `board:persisted` | Server $\rightarrow$ Room | — | `{ boardId, revision, persistedAt }` | Sent **only after** SQLite confirms write. |
-| `board:persist_error` | Server $\rightarrow$ Room | — | `{ boardId, error, attempt }` | Sent on DB error while exponential backoff retry runs. |
-| `task:created` | Server $\rightarrow$ Room | *(Server-only)* | `{ boardId, task }` | Emitted after REST `POST` succeeds (client socket emits rejected). |
-| `task:updated` | Server $\rightarrow$ Room | *(Server-only)* | `{ boardId, task }` | Emitted after REST `PUT` succeeds (client socket emits rejected). |
-| `task:deleted` | Server $\rightarrow$ Room | *(Server-only)* | `{ boardId, taskId }` | Emitted after REST `DELETE` succeeds (client socket emits rejected). |
+Rooms use the format:
+
+```text
+board:<boardId>
+```
+
+| Event | Direction | Purpose |
+|---|---|---|
+| `board:join` | Client → Server | Join a board |
+| `board:leave` | Client → Server | Leave a board |
+| `board:state` | Server → Client | Send board state |
+| `presence:update` | Server → Room | Update online users |
+| `shape:add` | Client ↔ Room | Add a shape |
+| `shape:update` | Client ↔ Room | Update a shape |
+| `shape:remove` | Client ↔ Room | Remove a shape |
+| `note:add` | Client ↔ Room | Add a sticky note |
+| `note:update` | Client ↔ Room | Update a sticky note |
+| `note:remove` | Client ↔ Room | Remove a sticky note |
+| `board:clear` | Client ↔ Room | Clear drawing shapes |
+| `cursor:move` | Client ↔ Room | Share cursor position |
+| `board:persisted` | Server → Room | Confirm saved changes |
+| `board:persist_error` | Server → Room | Report persistence errors |
+| `task:created` | Server → Room | Broadcast a new task |
+| `task:updated` | Server → Room | Broadcast task changes |
+| `task:deleted` | Server → Room | Broadcast task deletion |
+
+Task changes are handled through REST APIs and broadcast by the server after successful database operations.
 
 ---
 
-## Roadmap
+## Known Limitations
 
-### Version 3: AI-Powered Workspace & Production Deployment
-- **AI Features**:
-  - **Whiteboard-to-Tasks Extraction**: Analyze sticky notes and diagram text on a board to auto-generate prioritized tasks in the Task Side Panel.
-  - **AI Brainstorming & Note Clustering**: Generate grouped sticky notes from a prompt and summarize sprawling boards into structured action items.
-  - **Natural Language Diagramming & Shape Cleanup**: Prompt-to-flowchart generation and automatic conversion of rough freehand strokes into clean geometric shapes.
-- **Production Deployment & Scaling**:
-  - Migrate database provider from SQLite to managed **PostgreSQL** via Prisma.
-  - Add **`@socket.io/redis-adapter`** and Redis state synchronization for multi-instance horizontal scaling.
-  - Containerize with **Docker / Docker Compose**, serve frontend static assets behind HTTPS/reverse proxy (Nginx / Caddy), and configure CI/CD pipelines running Jest, Vitest, and build checks on pull requests.
+- Active collaboration state is maintained in server memory.
+- The current architecture is designed for a single backend instance.
+- Unexpected server termination may result in loss of changes that have not yet been saved.
+- Login rate limiting currently uses an in-memory store.
+- The project has automated tests, but has not undergone comprehensive production load testing.
+- AI-powered functionality is planned for a future version and is not part of the current release.
+
+---
+
+## Future Enhancements
+
+Some planned improvements for future versions include:
+
+- AI-powered task extraction from whiteboard content.
+- AI-assisted brainstorming and sticky-note organization.
+- Automatic note grouping and board summarization.
+- Natural-language diagram generation.
+- PostgreSQL database support.
+- Redis-based real-time synchronization.
+- Docker-based deployment and CI/CD integration.
+
+---
+
+## About the Project
+
+CollabBoard AI was developed as a full-stack project to explore how collaborative web applications are designed and built. It brings together frontend development, backend API design, database management, authentication, access control, automated testing, and real-time communication.
+
+**Built with React, Node.js, Express, Socket.io, Prisma, and SQLite.**
