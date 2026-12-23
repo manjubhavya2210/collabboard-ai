@@ -47,37 +47,13 @@ async function register({ name, email, password }) {
       throw err;
     }
 
-    const userCountBefore = await tx.user.count();
-
-    const createdUser = await tx.user.create({
+    return tx.user.create({
       data: {
         name: trimmedName,
         email: normalizedEmail,
         passwordHash
       }
     });
-
-    // Assign any unowned legacy Version 1 boards to the very first registered user as OWNER
-    if (userCountBefore === 0) {
-      const legacyBoards = await tx.board.findMany({
-        where: {
-          members: { none: {} }
-        },
-        select: { id: true }
-      });
-
-      for (const board of legacyBoards) {
-        await tx.boardMember.create({
-          data: {
-            userId: createdUser.id,
-            boardId: board.id,
-            role: 'OWNER'
-          }
-        });
-      }
-    }
-
-    return createdUser;
   });
 
   const token = signToken(user);
