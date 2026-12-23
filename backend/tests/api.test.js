@@ -19,8 +19,10 @@ beforeAll(() => {
 
 const app = require('../src/app');
 const prisma = require('../src/prisma');
+const { loginRateLimiter } = require('../src/middleware/rateLimit');
 
 beforeEach(async () => {
+  loginRateLimiter.reset();
   await prisma.task.deleteMany();
   await prisma.boardMember.deleteMany();
   await prisma.board.deleteMany();
@@ -49,7 +51,12 @@ afterAll(async () => {
 async function registerUser(name, email, password = 'password123') {
   const res = await request(app)
     .post('/api/auth/register')
-    .send({ name, email, password });
+    .send({
+      name,
+      email,
+      password,
+      confirmPassword: password
+    });
 
   return res.body;
 }
@@ -57,7 +64,6 @@ async function registerUser(name, email, password = 'password123') {
 describe('CollabBoard Auth & RBAC API Test Suite', () => {
   // 1. Register & Legacy Board Isolation
   test('1. POST /api/auth/register - creates user, hides passwordHash, and does not assign legacy boards', async () => {
-    // Create an old V1 board before any user registers
     const legacyBoard = await prisma.board.create({
       data: {
         name: 'Legacy V1 Board',
@@ -71,7 +77,8 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
       .send({
         name: 'Alice',
         email: 'alice@example.com',
-        password: 'password123'
+        password: 'password123',
+        confirmPassword: 'password123'
       });
 
     expect(aliceRes.status).toBe(201);
@@ -82,7 +89,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     });
     expect(aliceRes.body.user).not.toHaveProperty('passwordHash');
 
-    // Alice must not automatically receive the old V1 board
     const aliceBoardsRes = await request(app)
       .get('/api/boards')
       .set('Authorization', `Bearer ${aliceRes.body.token}`);
@@ -96,12 +102,12 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
       .send({
         name: 'Bob',
         email: 'bob@example.com',
-        password: 'password123'
+        password: 'password123',
+        confirmPassword: 'password123'
       });
 
     expect(bobRes.status).toBe(201);
 
-    // Bob must not receive the old V1 board either
     const bobBoardsRes = await request(app)
       .get('/api/boards')
       .set('Authorization', `Bearer ${bobRes.body.token}`);
@@ -109,7 +115,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(bobBoardsRes.status).toBe(200);
     expect(bobBoardsRes.body).toHaveLength(0);
 
-    // The old V1 board must still exist without any assigned members
     const remainingBoard = await prisma.board.findUnique({
       where: { id: legacyBoard.id },
       include: { members: true }
@@ -123,7 +128,11 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
   test('2. POST /api/auth/register - returns 400 on invalid input and 409 on duplicate email', async () => {
     const invalidRes = await request(app)
       .post('/api/auth/register')
-      .send({ name: '', email: 'not-an-email', password: '123' });
+      .send({
+        name: '',
+        email: 'not-an-email',
+        password: '123'
+      });
 
     expect(invalidRes.status).toBe(400);
     expect(invalidRes.body).toHaveProperty('error');
@@ -133,9 +142,10 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     const dupRes = await request(app)
       .post('/api/auth/register')
       .send({
-        name: 'Alice 2',
+        name: 'Alice Two',
         email: 'ALICE@example.com',
-        password: 'password123'
+        password: 'password123',
+        confirmPassword: 'password123'
       });
 
     expect(dupRes.status).toBe(409);
@@ -173,7 +183,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(meRes.body.user.email).toBe('alice@example.com');
     expect(meRes.body.user).not.toHaveProperty('passwordHash');
 
-    // Expired token check
     const expiredToken = jwt.sign(
       { userId: loginRes.body.user.id, email: 'alice@example.com' },
       process.env.JWT_SECRET,
@@ -187,7 +196,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(expiredRes.status).toBe(401);
     expect(expiredRes.body.error).toMatch(/expired/i);
 
-    // Invalid token check
     const invalidRes = await request(app)
       .get('/api/auth/me')
       .set('Authorization', 'Bearer bad.token.here');
@@ -208,7 +216,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
   test('5. Board CRUD - creator becomes OWNER, updates, persists shapes/notes, and cascades delete', async () => {
     const alice = await registerUser('Alice', 'alice@example.com');
 
-    // Create board
     const createRes = await request(app)
       .post('/api/boards')
       .set('Authorization', `Bearer ${alice.token}`)
@@ -225,7 +232,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
 
     const boardId = createRes.body.id;
 
-    // Update board
     const updateRes = await request(app)
       .put(`/api/boards/${boardId}`)
       .set('Authorization', `Bearer ${alice.token}`)
@@ -234,7 +240,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.name).toBe('Updated Sprint Board');
 
-    // Add task and verify persistence on GET
     const taskRes = await request(app)
       .post(`/api/boards/${boardId}/tasks`)
       .set('Authorization', `Bearer ${alice.token}`)
@@ -254,7 +259,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(getRes.body.tasks).toHaveLength(1);
     expect(JSON.parse(getRes.body.data).notes[0].text).toBe('Note');
 
-    // Delete board cascades tasks
     const delRes = await request(app)
       .delete(`/api/boards/${boardId}`)
       .set('Authorization', `Bearer ${alice.token}`);
@@ -297,7 +301,7 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(missingTask.status).toBe(404);
   });
 
-  // 7. RBAC: Non-members get 403; VIEWER is read-only; EDITOR can edit content/tasks but not delete board or manage members
+  // 7. RBAC enforcement
   test('7. RBAC enforcement across OWNER, EDITOR, VIEWER, and non-members', async () => {
     const owner = await registerUser('Owner', 'owner@example.com');
     const editor = await registerUser('Editor', 'editor@example.com');
@@ -311,7 +315,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
 
     const boardId = boardRes.body.id;
 
-    // Non-member cannot access board or tasks
     const outsiderGet = await request(app)
       .get(`/api/boards/${boardId}`)
       .set('Authorization', `Bearer ${outsider.token}`);
@@ -324,7 +327,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
 
     expect(outsiderTasks.status).toBe(403);
 
-    // Owner adds Editor & Viewer
     const addEditor = await request(app)
       .post(`/api/boards/${boardId}/members`)
       .set('Authorization', `Bearer ${owner.token}`)
@@ -339,7 +341,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
 
     expect(addViewer.status).toBe(201);
 
-    // Editor CAN update board and create/update/delete tasks
     const editorUpdateBoard = await request(app)
       .put(`/api/boards/${boardId}`)
       .set('Authorization', `Bearer ${editor.token}`)
@@ -360,7 +361,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
 
     const taskId = editorCreateTask.body.id;
 
-    // Editor CANNOT manage memberships or delete board
     const editorAddMember = await request(app)
       .post(`/api/boards/${boardId}/members`)
       .set('Authorization', `Bearer ${editor.token}`)
@@ -374,7 +374,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
 
     expect(editorDeleteBoard.status).toBe(403);
 
-    // Viewer CAN read board & tasks
     const viewerGetBoard = await request(app)
       .get(`/api/boards/${boardId}`)
       .set('Authorization', `Bearer ${viewer.token}`);
@@ -387,7 +386,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
 
     expect(viewerGetTasks.status).toBe(200);
 
-    // Viewer CANNOT modify board, tasks, or memberships
     const viewerPutBoard = await request(app)
       .put(`/api/boards/${boardId}`)
       .set('Authorization', `Bearer ${viewer.token}`)
@@ -465,7 +463,7 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(del.status).toBe(204);
   });
 
-  // 9. Board Sharing: invite by email, errors (not found / already member), role update, remove by userId
+  // 9. Board Sharing
   test('9. Board sharing - invite by email, handle errors, update role, and remove by userId', async () => {
     const owner = await registerUser('Owner', 'owner@example.com');
     const guest = await registerUser('Guest', 'guest@example.com');
@@ -477,7 +475,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
 
     const boardId = boardRes.body.id;
 
-    // Error: email not found -> 404
     const notFoundRes = await request(app)
       .post(`/api/boards/${boardId}/members`)
       .set('Authorization', `Bearer ${owner.token}`)
@@ -486,7 +483,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(notFoundRes.status).toBe(404);
     expect(notFoundRes.body.error).toMatch(/no user found/i);
 
-    // Error: invalid role (cannot invite as OWNER) -> 400
     const badRoleRes = await request(app)
       .post(`/api/boards/${boardId}/members`)
       .set('Authorization', `Bearer ${owner.token}`)
@@ -494,7 +490,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
 
     expect(badRoleRes.status).toBe(400);
 
-    // Invite guest as VIEWER -> 201
     const inviteRes = await request(app)
       .post(`/api/boards/${boardId}/members`)
       .set('Authorization', `Bearer ${owner.token}`)
@@ -504,7 +499,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(inviteRes.body.role).toBe('VIEWER');
     expect(inviteRes.body.user.email).toBe('guest@example.com');
 
-    // Error: already a member -> 409
     const dupInviteRes = await request(app)
       .post(`/api/boards/${boardId}/members`)
       .set('Authorization', `Bearer ${owner.token}`)
@@ -513,7 +507,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(dupInviteRes.status).toBe(409);
     expect(dupInviteRes.body.error).toMatch(/already a member/i);
 
-    // List members -> 200 (never returns passwordHash)
     const membersRes = await request(app)
       .get(`/api/boards/${boardId}/members`)
       .set('Authorization', `Bearer ${owner.token}`);
@@ -525,7 +518,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
       expect(m.user).not.toHaveProperty('passwordHash');
     });
 
-    // Update guest role to EDITOR via /:userId -> 200
     const updateRoleRes = await request(app)
       .put(`/api/boards/${boardId}/members/${guest.user.id}`)
       .set('Authorization', `Bearer ${owner.token}`)
@@ -534,21 +526,18 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(updateRoleRes.status).toBe(200);
     expect(updateRoleRes.body.role).toBe('EDITOR');
 
-    // Cannot remove owner -> 400
     const removeOwnerRes = await request(app)
       .delete(`/api/boards/${boardId}/members/${owner.user.id}`)
       .set('Authorization', `Bearer ${owner.token}`);
 
     expect(removeOwnerRes.status).toBe(400);
 
-    // Remove guest by userId -> 204
     const removeGuestRes = await request(app)
       .delete(`/api/boards/${boardId}/members/${guest.user.id}`)
       .set('Authorization', `Bearer ${owner.token}`);
 
     expect(removeGuestRes.status).toBe(204);
 
-    // Removed guest loses access -> 403
     const guestAfterRemoval = await request(app)
       .get(`/api/boards/${boardId}`)
       .set('Authorization', `Bearer ${guest.token}`);
@@ -556,12 +545,11 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(guestAfterRemoval.status).toBe(403);
   });
 
-  // 10. GET /api/boards/shared - returns only boards shared with current user
+  // 10. GET /api/boards/shared
   test('10. GET /api/boards/shared - returns boards shared with user excluding owned boards', async () => {
     const alice = await registerUser('Alice', 'alice@example.com');
     const bob = await registerUser('Bob', 'bob@example.com');
 
-    // Alice owns Board A; Bob owns Board B
     const boardA = (
       await request(app)
         .post('/api/boards')
@@ -576,7 +564,6 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
         .send({ name: 'Bob Shared Board' })
     ).body;
 
-    // Bob shares Board B with Alice as VIEWER
     await request(app)
       .post(`/api/boards/${boardB.id}/members`)
       .set('Authorization', `Bearer ${bob.token}`)
@@ -592,7 +579,143 @@ describe('CollabBoard Auth & RBAC API Test Suite', () => {
     expect(sharedRes.body[0].role).toBe('VIEWER');
     expect(sharedRes.body[0].owner.email).toBe('bob@example.com');
 
-    // Verify Alice's owned board is not in shared list
     expect(sharedRes.body.find((b) => b.id === boardA.id)).toBeUndefined();
+  });
+
+  // 11. Polished registration validation
+  test('11. POST /api/auth/register - enforces strict name, email, password, and confirmPassword rules', async () => {
+    const shortName = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Jo',
+        email: 'jo@example.com',
+        password: 'Password1'
+      });
+    expect(shortName.status).toBe(400);
+
+    const badNameChars = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Alice 2',
+        email: 'a2@example.com',
+        password: 'Password1'
+      });
+    expect(badNameChars.status).toBe(400);
+
+    const longName = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'A'.repeat(31),
+        email: 'long@example.com',
+        password: 'Password1'
+      });
+    expect(longName.status).toBe(400);
+
+    const shortPwd = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Alice Smith',
+        email: 'a@example.com',
+        password: 'Pass1'
+      });
+    expect(shortPwd.status).toBe(400);
+
+    const noNumberPwd = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Alice Smith',
+        email: 'a@example.com',
+        password: 'OnlyLettersPassword'
+      });
+    expect(noNumberPwd.status).toBe(400);
+
+    const noLetterPwd = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Alice Smith',
+        email: 'a@example.com',
+        password: '1234567890'
+      });
+    expect(noLetterPwd.status).toBe(400);
+
+    const mismatchPwd = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Alice Smith',
+        email: 'a@example.com',
+        password: 'Password1',
+        confirmPassword: 'Password2'
+      });
+    expect(mismatchPwd.status).toBe(400);
+
+    // Missing confirmPassword
+    const missingConfirmPwd = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: 'Alice Smith',
+        email: 'missing@example.com',
+        password: 'Password1'
+      });
+
+    expect(missingConfirmPwd.status).toBe(400);
+    expect(missingConfirmPwd.body.error).toBe('Passwords do not match.');
+
+    const validRes = await request(app)
+      .post('/api/auth/register')
+      .send({
+        name: "Mary-Jane O'Connor",
+        email: '  Mary.Jane@Example.COM  ',
+        password: 'Password1',
+        confirmPassword: 'Password1'
+      });
+
+    expect(validRes.status).toBe(201);
+    expect(validRes.body.user.name).toBe("Mary-Jane O'Connor");
+    expect(validRes.body.user.email).toBe('mary.jane@example.com');
+    expect(validRes.body.user).not.toHaveProperty('passwordHash');
+  });
+
+  // 12. Generic login errors & login rate limiting
+  test('12. POST /api/auth/login - returns generic error for unknown email/wrong password and enforces rate limit', async () => {
+    await registerUser('Alice', 'alice@example.com', 'Password1');
+
+    const unknownEmailRes = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'nobody@example.com',
+        password: 'Password1'
+      });
+
+    const wrongPassRes = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'alice@example.com',
+        password: 'WrongPassword1'
+      });
+
+    expect(unknownEmailRes.status).toBe(401);
+    expect(wrongPassRes.status).toBe(401);
+    expect(unknownEmailRes.body.error).toBe('Invalid email or password.');
+    expect(wrongPassRes.body.error).toBe('Invalid email or password.');
+
+    // Trigger rate limit (15 max attempts -> 16th attempt returns 429)
+    for (let i = 0; i < 13; i++) {
+      await request(app)
+        .post('/api/auth/login')
+        .send({
+          email: 'alice@example.com',
+          password: 'WrongPassword1'
+        });
+    }
+
+    const rateLimitedRes = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'alice@example.com',
+        password: 'Password1'
+      });
+
+    expect(rateLimitedRes.status).toBe(429);
+    expect(rateLimitedRes.body.error).toMatch(/too many login attempts/i);
   });
 });

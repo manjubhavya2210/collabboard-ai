@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import App from '../../App';
 import { setAuthToken, clearAuthToken, apiFetch } from '../../utils/api';
+import * as socketUtils from '../../utils/socket';
 
 describe('Auth Flow & Protected Routes', () => {
   beforeEach(() => {
@@ -61,10 +62,14 @@ describe('Auth Flow & Protected Routes', () => {
     });
 
     expect(localStorage.getItem('collabboard_token')).toBe('jwt-token-123');
-    expect(screen.getByText(/Alice/)).toBeInTheDocument();
+    expect(screen.getByTestId('account-name')).toHaveTextContent('Alice');
+    expect(screen.getByTestId('account-menu')).not.toHaveTextContent('alice@example.com');
 
-    // Logout returns to LoginPage and clears token
+    const disconnectSpy = vi.spyOn(socketUtils, 'disconnectActiveSocket');
+
+    // Logout returns to LoginPage, clears token, and disconnects active socket
     fireEvent.click(screen.getByRole('button', { name: /log out/i }));
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('login-page')).toBeInTheDocument();
     expect(localStorage.getItem('collabboard_token')).toBeNull();
   });

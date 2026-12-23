@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import PasswordInput from '../components/PasswordInput';
+import { normalizeEmail, validateRegistrationForm } from '../utils/authValidation';
 
 export default function RegisterPage({ onSwitchToLogin }) {
   const { register } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -13,19 +16,20 @@ export default function RegisterPage({ onSwitchToLogin }) {
     e.preventDefault();
     setError('');
 
-    if (!name.trim() || !email.trim() || !password) {
-      setError('All fields are required.');
-      return;
-    }
-
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters long.');
+    const validationError = validateRegistrationForm({
+      name,
+      email,
+      password,
+      confirmPassword
+    });
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
     setSubmitting(true);
     try {
-      await register(name.trim(), email.trim(), password);
+      await register(name.trim(), normalizeEmail(email), password, confirmPassword);
     } catch (err) {
       setError(err.message || 'Registration failed');
     } finally {
@@ -47,7 +51,7 @@ export default function RegisterPage({ onSwitchToLogin }) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="auth-form">
+        <form onSubmit={handleSubmit} className="auth-form" noValidate>
           <label className="auth-label">
             Full Name
             <input
@@ -57,6 +61,8 @@ export default function RegisterPage({ onSwitchToLogin }) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoComplete="name"
+              minLength={3}
+              maxLength={30}
               required
             />
           </label>
@@ -75,15 +81,27 @@ export default function RegisterPage({ onSwitchToLogin }) {
           </label>
 
           <label className="auth-label">
-            Password (min 6 characters)
-            <input
-              type="password"
-              className="auth-input"
+            Password (8–64 chars, letters &amp; numbers)
+            <PasswordInput
               placeholder="Create a password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password"
-              minLength={6}
+              minLength={8}
+              maxLength={64}
+              required
+            />
+          </label>
+
+          <label className="auth-label">
+            Confirm Password
+            <PasswordInput
+              placeholder="Confirm your password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password"
+              minLength={8}
+              maxLength={64}
               required
             />
           </label>

@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../utils/api';
-import { useAuth } from '../context/AuthContext';
+import AccountMenu from '../components/AccountMenu';
 
 export default function BoardsPage({ onSelectBoard }) {
-  const { user, logout } = useAuth();
   const [myBoards, setMyBoards] = useState([]);
   const [sharedBoards, setSharedBoards] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -206,14 +205,7 @@ export default function BoardsPage({ onSelectBoard }) {
           <p className="subtitle">Whiteboard &amp; Task Workspace</p>
         </div>
 
-        <div className="user-menu">
-          <span className="user-badge" title={user?.email}>
-            👤 {user?.name || user?.email}
-          </span>
-          <button type="button" className="logout-btn" onClick={logout}>
-            Log Out
-          </button>
-        </div>
+        <AccountMenu />
       </header>
 
       <main className="boards-page-content">

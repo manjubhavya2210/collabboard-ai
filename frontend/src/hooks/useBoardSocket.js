@@ -209,14 +209,16 @@ export function useBoardSocket({
       }
     });
 
-    socket.on('connect_error', () => {
-      if (hasConnectedOnceRef.current) {
-        setConnectionStatus('reconnecting');
+    socket.on('connect_error', (err) => {
+      if (err?.message && /authentication error|authorization error/i.test(err.message)) {
+        setConnectionStatus('disconnected');
+        return;
       }
+      setConnectionStatus('reconnecting');
     });
 
     socket.on('presence:update', (payload) => {
-      if (payload?.boardId === boardId && Array.isArray(payload.users)) {
+      if (Number(payload?.boardId) === Number(boardId) && Array.isArray(payload.users)) {
         setOnlineUsers(payload.users);
         const onlineIds = new Set(payload.users.map((u) => u.id));
         setRemoteCursors((prev) => {
@@ -232,19 +234,19 @@ export function useBoardSocket({
     });
 
     socket.on('board:persisted', (payload) => {
-      if (payload?.boardId === boardId && typeof callbacksRef.current.onPersisted === 'function') {
+      if (Number(payload?.boardId) === Number(boardId) && typeof callbacksRef.current.onPersisted === 'function') {
         callbacksRef.current.onPersisted(payload);
       }
     });
 
     socket.on('board:persist_error', (payload) => {
-      if (payload?.boardId === boardId && typeof callbacksRef.current.onPersistError === 'function') {
+      if (Number(payload?.boardId) === Number(boardId) && typeof callbacksRef.current.onPersistError === 'function') {
         callbacksRef.current.onPersistError(payload);
       }
     });
 
     socket.on('cursor:move', (payload) => {
-      if (payload?.boardId !== boardId || !payload.userId) return;
+      if (Number(payload?.boardId) !== Number(boardId) || !payload.userId) return;
       setRemoteCursors((prev) => ({
         ...prev,
         [payload.userId]: {
@@ -269,7 +271,7 @@ export function useBoardSocket({
 
     for (const ev of opEvents) {
       socket.on(ev, (payload) => {
-        if (!payload || payload.boardId !== boardId) return;
+        if (!payload || Number(payload.boardId) !== Number(boardId)) return;
         // Echo prevention: skip any operation originated by this client
         if (payload.id && seenOpIdsRef.current.has(payload.id)) {
           return;
@@ -285,7 +287,7 @@ export function useBoardSocket({
 
     for (const taskEv of ['task:created', 'task:updated', 'task:deleted']) {
       socket.on(taskEv, (payload) => {
-        if (!payload || payload.boardId !== boardId) return;
+        if (!payload || Number(payload.boardId) !== Number(boardId)) return;
         if (typeof callbacksRef.current.onTaskEvent === 'function') {
           callbacksRef.current.onTaskEvent(taskEv, payload);
         }

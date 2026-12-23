@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import PasswordInput from '../components/PasswordInput';
+import { normalizeEmail, validateLoginForm } from '../utils/authValidation';
 
 export default function LoginPage({ onSwitchToRegister }) {
   const { login } = useAuth();
@@ -12,16 +14,17 @@ export default function LoginPage({ onSwitchToRegister }) {
     e.preventDefault();
     setError('');
 
-    if (!email.trim() || !password) {
-      setError('Please enter both email and password.');
+    const validationError = validateLoginForm({ email, password });
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
     setSubmitting(true);
     try {
-      await login(email.trim(), password);
+      await login(normalizeEmail(email), password);
     } catch (err) {
-      setError(err.message || 'Invalid credentials');
+      setError(err.message || 'Invalid email or password.');
     } finally {
       setSubmitting(false);
     }
@@ -41,7 +44,7 @@ export default function LoginPage({ onSwitchToRegister }) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="auth-form">
+        <form onSubmit={handleSubmit} className="auth-form" noValidate>
           <label className="auth-label">
             Email
             <input
@@ -57,9 +60,7 @@ export default function LoginPage({ onSwitchToRegister }) {
 
           <label className="auth-label">
             Password
-            <input
-              type="password"
-              className="auth-input"
+            <PasswordInput
               placeholder="Enter your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

@@ -6,6 +6,7 @@ import {
   clearAuthToken,
   setUnauthorizedHandler
 } from '../utils/api';
+import { disconnectActiveSocket } from '../utils/socket';
 
 const AuthContext = createContext(null);
 
@@ -15,6 +16,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(() => Boolean(getAuthToken()));
 
   const logout = useCallback(() => {
+    disconnectActiveSocket();
     clearAuthToken();
     setToken(null);
     setUser(null);
@@ -79,10 +81,15 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
-  const register = useCallback(async (name, email, password) => {
+  const register = useCallback(async (name, email, password, confirmPassword) => {
+    const body = { name, email, password };
+    if (confirmPassword !== undefined) {
+      body.confirmPassword = confirmPassword;
+    }
+
     const res = await apiFetch('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password })
+      body: JSON.stringify(body)
     });
 
     const data = await res.json().catch(() => ({}));

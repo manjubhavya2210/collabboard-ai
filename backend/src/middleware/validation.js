@@ -1,36 +1,68 @@
+
 const VALID_STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'];
 const VALID_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
 const VALID_ROLES = ['OWNER', 'EDITOR', 'VIEWER'];
 const VALID_SHARE_ROLES = ['EDITOR', 'VIEWER'];
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const NAME_REGEX = /^(?=.*[A-Za-z])[A-Za-z '-]{3,30}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PASSWORD_HAS_LETTER = /[A-Za-z]/;
+const PASSWORD_HAS_NUMBER = /[0-9]/;
 
 function validateIntegerParam(paramName) {
   return (req, res, next) => {
     const rawVal = req.params[paramName];
     const parsed = parseInt(rawVal, 10);
+
     if (isNaN(parsed) || parsed <= 0 || String(parsed) !== String(rawVal)) {
       return res.status(400).json({
         error: `Invalid route parameter '${paramName}'. Must be a positive integer.`
       });
     }
+
     req[paramName] = parsed;
     next();
   };
 }
 
 function validateRegister(req, res, next) {
-  const { name, email, password } = req.body;
+  const { name, email, password, confirmPassword } = req.body;
 
-  if (!name || typeof name !== 'string' || name.trim() === '' || name.trim().length > 100) {
-    return res.status(400).json({ error: "Field 'name' is required and must be between 1 and 100 characters." });
+  if (typeof name !== 'string' || !NAME_REGEX.test(name.trim())) {
+    return res.status(400).json({
+      error: "Field 'name' must be 3-30 characters and contain only letters, spaces, hyphens, or apostrophes."
+    });
   }
 
-  if (!email || typeof email !== 'string' || email.trim().length > 254 || !EMAIL_REGEX.test(email.trim())) {
-    return res.status(400).json({ error: "Field 'email' is required and must be a valid email address." });
+  if (
+    typeof email !== 'string' ||
+    email.trim().length > 254 ||
+    !EMAIL_REGEX.test(email.trim())
+  ) {
+    return res.status(400).json({
+      error: "Field 'email' is required and must be a valid email address."
+    });
   }
 
-  if (!password || typeof password !== 'string' || password.length < 6 || password.length > 128) {
-    return res.status(400).json({ error: "Field 'password' is required and must be between 6 and 128 characters." });
+  if (
+    typeof password !== 'string' ||
+    password.length < 8 ||
+    password.length > 64 ||
+    !PASSWORD_HAS_LETTER.test(password) ||
+    !PASSWORD_HAS_NUMBER.test(password)
+  ) {
+    return res.status(400).json({
+      error: "Field 'password' must be 8-64 characters and include at least one letter and one number."
+    });
+  }
+
+  if (
+    typeof confirmPassword !== 'string' ||
+    confirmPassword !== password
+  ) {
+    return res.status(400).json({
+      error: 'Passwords do not match.'
+    });
   }
 
   next();
@@ -39,12 +71,24 @@ function validateRegister(req, res, next) {
 function validateLogin(req, res, next) {
   const { email, password } = req.body;
 
-  if (!email || typeof email !== 'string' || email.trim().length > 254 || !EMAIL_REGEX.test(email.trim())) {
-    return res.status(400).json({ error: "Field 'email' is required and must be a valid email address." });
+  if (
+    typeof email !== 'string' ||
+    email.trim().length > 254 ||
+    !EMAIL_REGEX.test(email.trim())
+  ) {
+    return res.status(400).json({
+      error: "Field 'email' is required and must be a valid email address."
+    });
   }
 
-  if (!password || typeof password !== 'string' || password === '' || password.length > 128) {
-    return res.status(400).json({ error: "Field 'password' is required." });
+  if (
+    typeof password !== 'string' ||
+    password === '' ||
+    password.length > 128
+  ) {
+    return res.status(400).json({
+      error: "Field 'password' is required."
+    });
   }
 
   next();
@@ -54,7 +98,9 @@ function validateMemberAdd(req, res, next) {
   const { email, role } = req.body;
 
   if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
-    return res.status(400).json({ error: "Field 'email' is required and must be a valid email address." });
+    return res.status(400).json({
+      error: "Field 'email' is required and must be a valid email address."
+    });
   }
 
   if (role !== undefined && !VALID_SHARE_ROLES.includes(role)) {
@@ -82,7 +128,9 @@ function validateBoardCreate(req, res, next) {
   const { name, data } = req.body;
 
   if (!name || typeof name !== 'string' || name.trim() === '' || name.trim().length > 120) {
-    return res.status(400).json({ error: "Field 'name' is required and must be between 1 and 120 characters." });
+    return res.status(400).json({
+      error: "Field 'name' is required and must be between 1 and 120 characters."
+    });
   }
 
   if (data !== undefined) {
@@ -90,10 +138,14 @@ function validateBoardCreate(req, res, next) {
       try {
         JSON.parse(data);
       } catch (err) {
-        return res.status(400).json({ error: "Field 'data' must be a valid JSON string if provided as string." });
+        return res.status(400).json({
+          error: "Field 'data' must be a valid JSON string if provided as string."
+        });
       }
     } else if (typeof data !== 'object' || data === null) {
-      return res.status(400).json({ error: "Field 'data' must be a valid JSON string or object." });
+      return res.status(400).json({
+        error: "Field 'data' must be a valid JSON string or object."
+      });
     }
   }
 
@@ -104,12 +156,16 @@ function validateBoardUpdate(req, res, next) {
   const { name, data } = req.body;
 
   if (name === undefined && data === undefined) {
-    return res.status(400).json({ error: "At least one field ('name' or 'data') must be provided for update." });
+    return res.status(400).json({
+      error: "At least one field ('name' or 'data') must be provided for update."
+    });
   }
 
   if (name !== undefined) {
     if (typeof name !== 'string' || name.trim() === '' || name.trim().length > 120) {
-      return res.status(400).json({ error: "Field 'name' must be between 1 and 120 characters." });
+      return res.status(400).json({
+        error: "Field 'name' must be between 1 and 120 characters."
+      });
     }
   }
 
@@ -118,10 +174,14 @@ function validateBoardUpdate(req, res, next) {
       try {
         JSON.parse(data);
       } catch (err) {
-        return res.status(400).json({ error: "Field 'data' must be a valid JSON string if provided as string." });
+        return res.status(400).json({
+          error: "Field 'data' must be a valid JSON string if provided as string."
+        });
       }
     } else if (typeof data !== 'object' || data === null) {
-      return res.status(400).json({ error: "Field 'data' must be a valid JSON string or object." });
+      return res.status(400).json({
+        error: "Field 'data' must be a valid JSON string or object."
+      });
     }
   }
 
@@ -132,7 +192,9 @@ function validateTaskCreate(req, res, next) {
   const { title, status, priority } = req.body;
 
   if (!title || typeof title !== 'string' || title.trim() === '' || title.trim().length > 250) {
-    return res.status(400).json({ error: "Field 'title' is required and must be between 1 and 250 characters." });
+    return res.status(400).json({
+      error: "Field 'title' is required and must be between 1 and 250 characters."
+    });
   }
 
   if (status !== undefined && !VALID_STATUSES.includes(status)) {
@@ -159,8 +221,13 @@ function validateTaskUpdate(req, res, next) {
     });
   }
 
-  if (title !== undefined && (typeof title !== 'string' || title.trim() === '' || title.trim().length > 250)) {
-    return res.status(400).json({ error: "Field 'title' must be between 1 and 250 characters." });
+  if (
+    title !== undefined &&
+    (typeof title !== 'string' || title.trim() === '' || title.trim().length > 250)
+  ) {
+    return res.status(400).json({
+      error: "Field 'title' must be between 1 and 250 characters."
+    });
   }
 
   if (status !== undefined && !VALID_STATUSES.includes(status)) {

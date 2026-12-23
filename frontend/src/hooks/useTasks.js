@@ -35,7 +35,7 @@ export function useTasks(boardId, socket = null) {
     if (!socket || !boardId) return;
 
     const handleTaskCreated = (payload) => {
-      if (payload?.boardId !== boardId || !payload.task) return;
+      if (Number(payload?.boardId) !== Number(boardId) || !payload.task) return;
       setTasks((prev) => {
         if (prev.some((t) => t.id === payload.task.id)) return prev;
         return [payload.task, ...prev];
@@ -43,14 +43,14 @@ export function useTasks(boardId, socket = null) {
     };
 
     const handleTaskUpdated = (payload) => {
-      if (payload?.boardId !== boardId || !payload.task) return;
+      if (Number(payload?.boardId) !== Number(boardId) || !payload.task) return;
       setTasks((prev) =>
         prev.map((t) => (t.id === payload.task.id ? payload.task : t))
       );
     };
 
     const handleTaskDeleted = (payload) => {
-      if (payload?.boardId !== boardId || !payload.taskId) return;
+      if (Number(payload?.boardId) !== Number(boardId) || !payload.taskId) return;
       setTasks((prev) => prev.filter((t) => t.id !== payload.taskId));
     };
 

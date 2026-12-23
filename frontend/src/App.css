@@ -1407,3 +1407,36 @@ body {
   font-weight: 600;
   z-index: 15;
 }
+
+
+/* ==========================================================================
+   PASSWORD SHOW/HIDE TOGGLE
+   ========================================================================== */
+.password-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-field {
+  width: 100%;
+  padding-right: 2.6rem;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 0.6rem;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem;
+  border-radius: 4px;
+}
+
+.password-toggle-btn:hover {
+  color: var(--text-main);
+}

@@ -204,4 +204,78 @@ describe('useBoardSocket hook', () => {
     const beforeUnknown = state;
     expect(applyBoardOperation(state, { type: 'unknown:op' })).toBe(beforeUnknown);
   });
+
+  it('tracks live cursors, prunes offline cursors on presence:update, and emits board:leave on unmount', () => {
+    const { result, unmount } = renderHook(() =>
+      useBoardSocket({
+        boardId: 7,
+        canEdit: true
+      })
+    );
+
+    act(() => {
+      mockListeners.connect();
+    });
+
+    // Remote user joins and moves cursor
+    act(() => {
+      mockListeners['presence:update']({
+        boardId: 7,
+        users: [
+          { id: 1, name: 'Alice', role: 'OWNER' },
+          { id: 2, name: 'Bob', role: 'EDITOR' }
+        ]
+      });
+      mockListeners['cursor:move']({
+        boardId: 7,
+        userId: 2,
+        name: 'Bob',
+        x: 120,
+        y: 240
+      });
+    });
+
+    expect(result.current.onlineUsers).toHaveLength(2);
+    expect(result.current.remoteCursors[2]).toMatchObject({
+      userId: 2,
+      name: 'Bob',
+      x: 120,
+      y: 240
+    });
+
+    // Bob leaves -> presence updates and Bob's cursor is removed
+    act(() => {
+      mockListeners['presence:update']({
+        boardId: 7,
+        users: [{ id: 1, name: 'Alice', role: 'OWNER' }]
+      });
+    });
+
+    expect(result.current.onlineUsers).toHaveLength(1);
+    expect(result.current.remoteCursors[2]).toBeUndefined();
+
+    // Unmount emits board:leave and disconnects
+    unmount();
+    expect(mockSocket.emit).toHaveBeenCalledWith('board:leave', { boardId: 7 });
+    expect(mockSocket.disconnect).toHaveBeenCalled();
+  });
+
+  it('sets connectionStatus to reconnecting on transient connect_error and disconnected on auth error', () => {
+    const { result } = renderHook(() =>
+      useBoardSocket({
+        boardId: 7,
+        canEdit: true
+      })
+    );
+
+    act(() => {
+      mockListeners.connect_error(new Error('xhr poll error'));
+    });
+    expect(result.current.connectionStatus).toBe('reconnecting');
+
+    act(() => {
+      mockListeners.connect_error(new Error('Authentication error: Token expired'));
+    });
+    expect(result.current.connectionStatus).toBe('disconnected');
+  });
 });

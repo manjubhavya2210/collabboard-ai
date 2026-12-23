@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import AccountMenu from './AccountMenu';
 
 export default function Header({
   boardName = 'Whiteboard',
@@ -13,7 +13,6 @@ export default function Header({
   onlineUsers = [],
   socketConnected = false
 }) {
-  const { user, logout } = useAuth();
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(boardName);
 
@@ -132,14 +131,7 @@ export default function Header({
             👥 Share
           </button>
         )}
-        {user && (
-          <span className="user-badge" title={user.email}>
-            👤 {user.name}
-          </span>
-        )}
-        <button className="logout-btn" onClick={logout}>
-          Log Out
-        </button>
+        <AccountMenu />
       </div>
     </header>
   );

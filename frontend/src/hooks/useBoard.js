@@ -28,8 +28,9 @@ export function useBoard(boardId) {
   const canEditRef = useRef(true);
   const socketConnectedRef = useRef(false);
 
+  const canEdit = Boolean(board && board.role !== 'VIEWER');
   boardStateRef.current = boardState;
-  canEditRef.current = board?.role !== 'VIEWER';
+  canEditRef.current = canEdit;
 
   // Load board metadata and initial snapshot from REST
   const fetchBoard = useCallback(async () => {
@@ -107,7 +108,7 @@ export function useBoard(boardId) {
     emitCursorMove
   } = useBoardSocket({
     boardId,
-    canEdit: board?.role !== 'VIEWER',
+    canEdit,
     onFullStateSync: handleFullStateSync,
     onRemoteOperation: handleRemoteOperation,
     onPersisted: handlePersisted,
@@ -147,7 +148,7 @@ export function useBoard(boardId) {
       return;
     }
 
-    if (!canEditRef.current || socketConnectedRef.current) {
+    if (!board || !canEditRef.current || socketConnectedRef.current) {
       return;
     }
 
@@ -307,7 +308,7 @@ export function useBoard(boardId) {
   return {
     board,
     role: board?.role || 'OWNER',
-    canEdit: board?.role !== 'VIEWER',
+    canEdit,
     loading,
     error,
     shapes: boardState.shapes || [],
