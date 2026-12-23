@@ -1,8 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const boardController = require('../controllers/boardController');
+const aiController = require('../controllers/aiController');
 const taskRoutes = require('./taskRoutes');
 const { authenticate, authorizeBoard } = require('../middleware/auth');
+const { aiRateLimiter } = require('../middleware/rateLimit');
 const {
   validateIntegerParam,
   validateBoardCreate,
@@ -23,6 +25,15 @@ router.use('/:boardId/tasks', taskRoutes);
 // Board CRUD routes: /api/boards
 router.get('/', boardController.getAll);
 router.post('/', validateBoardCreate, boardController.create);
+
+// AI Board Summary: POST /api/boards/:boardId/ai/summary (OWNER, EDITOR, VIEWER)
+router.post(
+  '/:boardId/ai/summary',
+  validateIntegerParam('boardId'),
+  authorizeBoard(['OWNER', 'EDITOR', 'VIEWER']),
+  aiRateLimiter,
+  aiController.summarizeBoard
+);
 router.get(
   '/:boardId',
   validateIntegerParam('boardId'),

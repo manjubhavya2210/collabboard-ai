@@ -8,6 +8,7 @@ export default function Header({
   onRenameBoard,
   onBackToBoards,
   onOpenShare,
+  onOpenAISummary,
   saveStatus = 'saved',
   onSaveNow,
   onlineUsers = [],
@@ -119,6 +120,16 @@ export default function Header({
             disabled={saveStatus === 'saving' || saveStatus === 'saved'}
           >
             Save Now
+          </button>
+        )}
+        {onOpenAISummary && (
+          <button
+            type="button"
+            className="ai-summary-btn"
+            onClick={onOpenAISummary}
+            aria-label="AI Summary"
+          >
+            ✨ AI Summary
           </button>
         )}
         {role === 'OWNER' && onOpenShare && (

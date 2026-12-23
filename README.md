@@ -4,7 +4,7 @@
 
 CollabBoard AI is a full-stack web application that gives teams a shared space to organize ideas and work together. Users can create whiteboards, draw diagrams, add sticky notes, manage tasks, and see changes made by other collaborators in real time.
 
-Version 2 introduces user authentication, board sharing, role-based permissions, and real-time collaboration, making it possible for multiple users to work together on the same board.
+Version 2 introduced user authentication, board sharing, role-based permissions, and real-time collaboration. **Version 3.1** adds AI-powered board summarization using the official OpenAI Node.js SDK and Responses API.
 
 ## Features
 
@@ -57,6 +57,12 @@ Permissions are checked on the backend as well as in the frontend, so restricted
 - Login and registration forms include show/hide password controls.
 - Registration validates names, email addresses, and passwords.
 
+### AI Board Summarization (V3.1)
+- Analyze real board content: board name, canvas shapes, sticky notes, and database tasks (including `TODO`, `IN_PROGRESS`, `DONE` statuses and `LOW`, `MEDIUM`, `HIGH` priorities).
+- Accessible from the **✨ AI Summary** button in the whiteboard header for `OWNER`, `EDITOR`, and `VIEWER` roles.
+- Produces a structured overview with `summary`, `keyIdeas`, `completedTasks`, `pendingTasks`, and `suggestedNextSteps`.
+- Supports one-click regeneration, loading indicators, and clear error states when the API is unconfigured or unavailable.
+
 ---
 
 ## Tech Stack
@@ -69,6 +75,7 @@ Permissions are checked on the backend as well as in the frontend, so restricted
 | ORM | Prisma 5.22.0 |
 | Real-Time Communication | Socket.io 4.8.4 |
 | Authentication | JWT, bcrypt |
+| AI Integration | OpenAI Node.js SDK (Responses API) |
 | Drawing | HTML5 Canvas API |
 | Backend Testing | Jest, Supertest |
 | Frontend Testing | Vitest, React Testing Library, jsdom |
@@ -195,9 +202,11 @@ PORT=5000
 DATABASE_URL="file:./dev.db"
 JWT_SECRET="your-strong-secret"
 CORS_ORIGIN="http://localhost:3000"
+OPENAI_API_KEY="your-openai-api-key"
+OPENAI_MODEL="gpt-4o-mini"
 ```
 
-Replace the JWT secret with a strong, private value. Do not commit your `.env` file.
+Replace the JWT secret and `OPENAI_API_KEY` with your private values (`OPENAI_MODEL` defaults to `gpt-4o-mini` if omitted). Do not commit your `.env` file or expose `OPENAI_API_KEY` to the frontend.
 
 Initialize the database:
 
@@ -276,6 +285,14 @@ The current rate limiter uses in-memory storage. Its counters reset when the bac
 
 Other protections include authenticated socket connections, board membership verification, role-based write permissions, and protected API routes.
 
+### AI Security and Guardrails
+
+- **Server-only API key:** `OPENAI_API_KEY` is read exclusively in the backend and is never returned to the frontend or logged.
+- **Membership & RBAC:** Only authenticated board members (`OWNER`, `EDITOR`, or `VIEWER`) can summarize a board; non-members receive `403 Forbidden`.
+- **Prompt injection protection:** User-authored board names, sticky notes, shapes, and task titles are wrapped inside explicit `<BOARD_DATA>` delimiters and treated strictly as untrusted data rather than model instructions.
+- **Payload bounds & rate limiting:** Board payloads sent to OpenAI are bounded (capped shapes, sticky notes, tasks, and total serialized characters) and protected by a per-user AI rate limiter (10 requests per 15-minute window, returning HTTP `429` when exceeded).
+- **Resilient error handling:** Missing `OPENAI_API_KEY` returns `503`, timeouts return `504`, invalid/empty board content returns `400`, and upstream OpenAI errors return `502`.
+
 ---
 
 ## Testing
@@ -289,7 +306,7 @@ cd backend
 npm test
 ```
 
-These tests cover authentication, API operations, board sharing, permissions, socket communication, operation handling, and persistence behavior.
+These tests cover authentication, API operations, board sharing, permissions, socket communication, operation handling, persistence behavior, and AI board summarization (`tests/aiSummary.test.js`, with the OpenAI SDK mocked so no paid API calls are made).
 
 ### Frontend Tests
 
@@ -298,7 +315,7 @@ cd frontend
 npm test
 ```
 
-These tests cover authentication forms, user sessions, socket behavior, real-time updates, presence, cursors, and viewer permissions.
+These tests cover authentication forms, user sessions, socket behavior, real-time updates, presence, cursors, viewer permissions, and the AI Summary modal (`AISummaryModal.test.jsx`).
 
 ### Production Build
 
@@ -313,10 +330,10 @@ This generates the optimized production files in the `frontend/dist` directory.
 
 | Verification | Result |
 |---|---|
-| Backend test suites | 3 passed |
-| Backend tests | 27 passed |
-| Frontend test files | 15 passed |
-| Frontend tests | 46 passed |
+| Backend test suites | 4 passed |
+| Backend tests | 33 passed |
+| Frontend test files | 16 passed |
+| Frontend tests | 49 passed |
 | Production build | Successful |
 | Two-browser collaboration | Verified |
 
@@ -368,6 +385,24 @@ Authorization: Bearer <token>
 | PUT | `/api/boards/:boardId/tasks/:taskId` | OWNER, EDITOR | Update a task |
 | DELETE | `/api/boards/:boardId/tasks/:taskId` | OWNER, EDITOR | Delete a task |
 
+### AI Features
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| POST | `/api/boards/:boardId/ai/summary` | OWNER, EDITOR, VIEWER | Generate a structured AI summary of the board and its tasks |
+
+Response format (`200 OK`):
+
+```json
+{
+  "summary": "A concise summary of the board",
+  "keyIdeas": ["..."],
+  "completedTasks": ["..."],
+  "pendingTasks": ["..."],
+  "suggestedNextSteps": ["..."]
+}
+```
+
 ---
 
 ## Socket.io Events
@@ -409,9 +444,9 @@ Task changes are handled through REST APIs and broadcast by the server after suc
 - Active collaboration state is maintained in server memory.
 - The current architecture is designed for a single backend instance.
 - Unexpected server termination may result in loss of changes that have not yet been saved.
-- Login rate limiting currently uses an in-memory store.
+- Login and AI rate limiting currently use an in-memory store.
 - The project has automated tests, but has not undergone comprehensive production load testing.
-- AI-powered functionality is planned for a future version and is not part of the current release.
+- Additional AI features beyond board summarization (such as task extraction and diagram generation) are planned for future V3.x releases.
 
 ---
 
@@ -421,7 +456,7 @@ Some planned improvements for future versions include:
 
 - AI-powered task extraction from whiteboard content.
 - AI-assisted brainstorming and sticky-note organization.
-- Automatic note grouping and board summarization.
+- Automatic note grouping.
 - Natural-language diagram generation.
 - PostgreSQL database support.
 - Redis-based real-time synchronization.

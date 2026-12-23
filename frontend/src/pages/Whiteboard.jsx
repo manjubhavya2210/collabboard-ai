@@ -5,6 +5,7 @@ import Canvas from '../components/Canvas';
 import StickyNote from '../components/StickyNote';
 import TaskPanel from '../components/TaskPanel';
 import ShareDialog from '../components/ShareDialog';
+import AISummaryModal from '../components/AISummaryModal';
 import { useBoard } from '../hooks/useBoard';
 import { useTasks } from '../hooks/useTasks';
 import { exportBoardAsPNG } from '../utils/exportUtils';
@@ -17,6 +18,7 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
   const [strokeWidth, setStrokeWidth] = useState(2);
   const [isTasksOpen, setIsTasksOpen] = useState(true);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isAISummaryOpen, setIsAISummaryOpen] = useState(false);
 
   const {
     board,
@@ -131,6 +133,7 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
         onRenameBoard={updateBoardName}
         onBackToBoards={onBackToBoards}
         onOpenShare={() => setIsShareOpen(true)}
+        onOpenAISummary={() => setIsAISummaryOpen(true)}
         saveStatus={saveStatus}
         onSaveNow={saveNow}
         onlineUsers={onlineUsers}
@@ -237,6 +240,12 @@ export default function Whiteboard({ boardId, onBackToBoards }) {
         isOpen={isShareOpen}
         onClose={() => setIsShareOpen(false)}
         isOwner={role === 'OWNER'}
+      />
+
+      <AISummaryModal
+        boardId={boardId}
+        isOpen={isAISummaryOpen}
+        onClose={() => setIsAISummaryOpen(false)}
       />
     </div>
   );

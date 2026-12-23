@@ -1,12 +1,13 @@
 function createRateLimiter({
   windowMs = 15 * 60 * 1000,
   max = 15,
-  message = 'Too many attempts. Please try again later.'
+  message = 'Too many attempts. Please try again later.',
+  keyGenerator = (req) => req.ip || req.socket?.remoteAddress || 'unknown'
 } = {}) {
   const hits = new Map();
 
   function middleware(req, res, next) {
-    const key = req.ip || req.socket?.remoteAddress || 'unknown';
+    const key = keyGenerator(req);
     const now = Date.now();
     const record = hits.get(key);
 
@@ -38,7 +39,16 @@ const loginRateLimiter = createRateLimiter({
   message: 'Too many login attempts. Please try again later.'
 });
 
+const aiRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many AI summary requests. Please try again later.',
+  keyGenerator: (req) =>
+    req.user?.id ? `user:${req.user.id}` : req.ip || req.socket?.remoteAddress || 'unknown'
+});
+
 module.exports = {
   createRateLimiter,
-  loginRateLimiter
+  loginRateLimiter,
+  aiRateLimiter
 };
